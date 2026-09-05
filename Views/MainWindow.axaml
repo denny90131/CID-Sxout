@@ -1,0 +1,59 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SubstationMonitor.ViewModels"
+        x:Class="SubstationMonitor.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Substation Monitor"
+        Width="1000" Height="650">
+
+    <Grid RowDefinitions="Auto,*" Margin="20">
+        <!-- 控制面板區塊 -->
+        <Border Grid.Row="0" Background="#2B2B2B" CornerRadius="6" Padding="15" Margin="0,0,0,15">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <TextBlock Text="IED IP:" VerticalAlignment="Center" Foreground="White"/>
+                <TextBox Text="{Binding Ip}" Width="130" IsEnabled="{Binding !IsConnected}"/>
+
+                <TextBlock Text="Port:" VerticalAlignment="Center" Foreground="White"/>
+                <TextBox Text="{Binding Port}" Width="60" IsEnabled="{Binding !IsConnected}"/>
+
+                <Button Content="連線" Command="{Binding ConnectCommand}" IsEnabled="{Binding !IsConnected}"/>
+                <Button Content="斷線" Command="{Binding DisconnectCommand}" IsEnabled="{Binding IsConnected}"/>
+                <Button Content="停讀 Report" Command="{Binding StopReportCommand}" IsEnabled="{Binding IsConnected}"/>
+
+                <TextBlock Text="{Binding StatusMessage}"
+                           Foreground="#00E676"
+                           VerticalAlignment="Center"
+                           FontWeight="SemiBold"
+                           Margin="10,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 動態即時數據卡片區塊 -->
+        <ScrollViewer Grid.Row="1">
+            <ItemsControl ItemsSource="{Binding Channels}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ChannelViewModel">
+                        <Border Background="#1E1E1E" CornerRadius="6" Padding="20"
+                                Margin="0,0,15,15" Width="300">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="{Binding DisplayName}"
+                                           FontSize="16" Foreground="#9E9E9E"/>
+                                <TextBlock Text="{Binding DisplayValue}"
+                                        FontSize="42" FontWeight="Bold"
+                                        Foreground="#29B6F6"/>
+                                <TextBlock Text="最後更新時間:" Foreground="#757575" Margin="0,15,0,0"/>
+                                <TextBlock Text="{Binding LastUpdateTime}" Foreground="#E0E0E0"/>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</Window>
