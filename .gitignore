@@ -1,0 +1,13 @@
+# 建置產物
+bin/
+obj/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# 其他
+*.log
