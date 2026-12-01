@@ -19,6 +19,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: read   # 從 GitHub Packages 取得 Iec61850.Manager
 
 env:
   DOTNET_NOLOGO: true
@@ -88,6 +89,14 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+
+      # Iec61850.Manager 放在 GitHub Packages（見 nuget.config），以 GITHUB_TOKEN 認證
+      - name: 設定 GitHub Packages 認證
+        run: >-
+          dotnet nuget update source github --configfile nuget.config
+          --username "${{ github.repository_owner }}"
+          --password "${{ secrets.GITHUB_TOKEN }}"
+          --store-password-in-clear-text
 
       - name: 發佈
         shell: pwsh
@@ -159,6 +168,14 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+
+      # Iec61850.Manager 放在 GitHub Packages（見 nuget.config），以 GITHUB_TOKEN 認證
+      - name: 設定 GitHub Packages 認證
+        run: >-
+          dotnet nuget update source github --configfile nuget.config
+          --username "${{ github.repository_owner }}"
+          --password "${{ secrets.GITHUB_TOKEN }}"
+          --store-password-in-clear-text
 
       - name: 發佈
         run: |

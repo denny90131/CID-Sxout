@@ -76,6 +76,13 @@ tar -xzf CID-Sxout-<版本>-linux-x64.tar.gz
 
 需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。
 
+`Iec61850.Manager` 是自有套件，放在 GitHub Packages（private）。新電腦第一次建置前，先用具 `read:packages` 權限的 GitHub token 設定認證（只需一次，存在使用者層級設定，不會進 repo）：
+
+```bash
+dotnet nuget add source https://nuget.pkg.github.com/denny90131/index.json \
+  --name github --username <GitHub 帳號> --password <token> --store-password-in-clear-text
+```
+
 ```bash
 dotnet build   # 建置
 dotnet run     # 執行
