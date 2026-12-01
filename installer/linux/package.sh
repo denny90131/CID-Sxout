@@ -64,6 +64,11 @@ Categories=Utility;Engineering;
 EOF
 
 INSTALLED_SIZE=$(du -sk "$ROOT/opt" "$ROOT/usr" | awk '{s += $1} END {print s}')
+
+# ICU 套件名稱含主版本號（Ubuntu 24.04 為 libicu74、26.04 更新），各發行版不同。
+# 產生 libicu90 | ... | libicu60 的候選清單，涵蓋 Ubuntu 18.04 / Debian 10 以後的版本，
+# 不存在的版本號只是不會被選中。
+ICU_DEPENDS=$(seq 90 -1 60 | sed 's/^/libicu/' | paste -sd '|' - | sed 's/|/ | /g')
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: cid-sxout
 Version: $DEB_VERSION
@@ -72,7 +77,7 @@ Maintainer: denny90131 <denny90131@users.noreply.github.com>
 Installed-Size: $INSTALLED_SIZE
 Section: utils
 Priority: optional
-Depends: libc6, libgcc-s1 | libgcc1, libstdc++6, zlib1g, libicu76 | libicu74 | libicu72 | libicu71 | libicu70 | libicu67 | libicu66, libx11-6, libice6, libsm6, libfontconfig1
+Depends: libc6, libgcc-s1 | libgcc1, libstdc++6, zlib1g, $ICU_DEPENDS, libx11-6, libice6, libsm6, libfontconfig1
 Recommends: fonts-noto-cjk
 Homepage: https://github.com/denny90131/CID-Sxout
 Description: IEC 61850 CID point browser and report monitor
