@@ -14,19 +14,35 @@ public partial class MainWindow : Window
 
         // 支援直接將 CID 檔拖曳到視窗
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        bool canDrop = DataContext is MainViewModel { IsConnected: false }
+        bool canDrop = DataContext is MainViewModel { IsIdle: true }
                        && e.DataTransfer.TryGetFiles()?.Any() == true;
         e.DragEffects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
+
+        // CID 卡片高亮，提示可以放開
+        if (DataContext is MainViewModel vm)
+            vm.IsDragOver = canDrop;
+    }
+
+    private void OnDragLeave(object? sender, DragEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+            vm.IsDragOver = false;
     }
 
     private void OnDrop(object? sender, DragEventArgs e)
     {
-        if (DataContext is not MainViewModel vm || vm.IsConnected)
+        if (DataContext is not MainViewModel vm)
+            return;
+
+        vm.IsDragOver = false;
+
+        if (!vm.IsIdle)
             return;
 
         var path = e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath();

@@ -3,6 +3,8 @@ using System.IO;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,7 +26,35 @@ namespace SubstationMonitor.ViewModels
         private SclDocument? _scl;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasCid), nameof(CidFileName), nameof(CidFolder))]
         private string _cidFilePath = string.Empty;
+
+        public bool HasCid => !string.IsNullOrEmpty(CidFilePath);
+
+        public string CidFileName => HasCid ? Path.GetFileName(CidFilePath) : string.Empty;
+
+        public string CidFolder => HasCid ? Path.GetDirectoryName(CidFilePath) ?? string.Empty : string.Empty;
+
+        // 例如「IED85_K651 · SIEMENS · 7SJ82」
+        [ObservableProperty] private string _cidIedSummary = string.Empty;
+
+        // 例如「56 個 Report」
+        [ObservableProperty] private string _cidReportSummary = string.Empty;
+
+        // 例如「DataSet AI · 117 個 DA 點位」
+        [ObservableProperty] private string _reportPointSummary = string.Empty;
+
+        // 目前 Report 所屬 IED 在 CID 中設定的 IP；和輸入的 IP 不同時提示可套用
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowCidIpHint))]
+        private string? _cidIp;
+
+        public bool ShowCidIpHint => !string.IsNullOrWhiteSpace(CidIp) && CidIp != Ip?.Trim();
+
+        partial void OnIpChanged(string value) => OnPropertyChanged(nameof(ShowCidIpHint));
+
+        // 視窗拖曳檔案經過時，CID 區塊高亮
+        [ObservableProperty] private bool _isDragOver;
 
         [ObservableProperty]
         private ReportInfo? _selectedReport;
@@ -34,7 +64,25 @@ namespace SubstationMonitor.ViewModels
         [ObservableProperty] private string _ip = "172.22.0.11";
         [ObservableProperty] private int _port = 102;
         [ObservableProperty] private string _rcbRef =  string.Empty;
-        [ObservableProperty] private bool _isConnected;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsIdle))]
+        private bool _isConnected;
+
+        // 正在連線 (背景執行中)
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsIdle))]
+        private bool _isConnecting;
+
+        // 未連線也不在連線中：此時才可修改 CID、Report、IP 等設定
+        public bool IsIdle => !IsConnected && !IsConnecting;
+
+        [ObservableProperty] private string _connectTarget = string.Empty;
+        [ObservableProperty] private string _connectStage = string.Empty;
+        [ObservableProperty] private int _connectElapsedSeconds;
+
+        // 上次連線失敗或逾時的原因；開始新連線時清除
+        [ObservableProperty] private string _connectError = string.Empty;
+
         [ObservableProperty] private string _statusMessage = "未連線";
 
         [ObservableProperty]
@@ -70,6 +118,22 @@ namespace SubstationMonitor.ViewModels
         [ObservableProperty]
         private string _filterSummary = string.Empty;
 
+        // 使用者自訂的關鍵字標籤 (會儲存到本機)；多選時任一符合即顯示，全部未選 = 不限制
+        public ObservableCollection<KeywordFilterOption> KeywordFilters { get; } = new();
+
+        // 新增關鍵字標籤的輸入框
+        [ObservableProperty]
+        private string _newKeyword = string.Empty;
+
+        public MainViewModel()
+        {
+            foreach (var keyword in KeywordStore.Load())
+            {
+                if (!string.IsNullOrWhiteSpace(keyword) && FindKeyword(keyword) == null)
+                    AddKeywordOption(keyword.Trim());
+            }
+        }
+
         // 當 SearchFilter 數值改變時，CommunityToolkit 會自動觸發這個方法
         partial void OnSearchFilterChanged(string value)
         {
@@ -80,53 +144,167 @@ namespace SubstationMonitor.ViewModels
         partial void OnSelectedReportChanged(ReportInfo? value)
         {
             UpdateReportPackets(value);
+            UpdateIedInfo(value);
             BuildChannels(value);
         }
 
-        [RelayCommand]
-        private void Connect()
-        {
-            if (IsConnected) return;
+        /// <summary>
+        /// 連線 + 掛載 Report 的整體逾時。libiec61850 本身的連線逾時約 10 秒，
+        /// 這裡再加上讀寫 RCB 的時間，避免設備沒回應時一直等。
+        /// </summary>
+        private const int ConnectTimeoutSeconds = 20;
 
+        // 連線中可取消；完成或失敗後為 null
+        private CancellationTokenSource? _connectCts;
+        private bool _connectCancelledByUser;
+
+        // 前一個連線的關閉工作 (在背景執行)；下次連線前先等它結束，避免 RCB 仍被舊連線佔用
+        private Task _closingTask = Task.CompletedTask;
+
+        // 每次連線遞增；舊連線遲到的 Report 不再更新畫面
+        private int _connectionGeneration;
+
+        [RelayCommand]
+        private async Task ConnectAsync()
+        {
+            if (IsConnected || IsConnecting) return;
+
+            if (SelectedReport == null)
+            {
+                StatusMessage = "請先選擇 Report";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(SelectedReportPacket))
+            {
+                StatusMessage = "請先選擇 Report 編號";
+                return;
+            }
+
+            string ip = Ip?.Trim() ?? string.Empty;
+            if (ip.Length == 0)
+            {
+                StatusMessage = "請輸入 IED IP";
+                return;
+            }
+
+            string rcbRef;
             try
             {
-                if (SelectedReport == null)
-                {
-                    StatusMessage = "請先選擇 Report";
-                    return;
-                }
-
-                if (string.IsNullOrWhiteSpace(SelectedReportPacket))
-                {
-                    StatusMessage = "請先選擇 Report 編號";
-                    return;
-                }
-
                 // 依照「Report + 編號」組合真正的 RCB Reference
-                RcbRef = BuildRcbReference();
-
-                StatusMessage = $"正在建立 MMS 連線...";
-
-                _manager = new Iec61850ReportManager.Iec61850ReportManager(Ip, Port);
-
-                _manager.Connect();
-
-                IsConnected = true;
-
-                StatusMessage = $"連線成功，正在掛載 Report：{RcbRef}";
-
-                _manager.SubscribeReport(
-                    RcbRef,
-                    OnReportReceived,
-                    intgPdMs: 5000);
-
-                StatusMessage = $"監聽中：{RcbRef}";
+                rcbRef = BuildRcbReference();
             }
             catch (Exception ex)
             {
-                CloseConnection();
-                StatusMessage = $"連線失敗: {ex.Message}";
+                StatusMessage = ex.Message;
+                return;
             }
+
+            int port = Port;
+            RcbRef = rcbRef;
+            int generation = ++_connectionGeneration;
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
+            _connectCts = cts;
+            _connectCancelledByUser = false;
+
+            var previousClosing = _closingTask;
+
+            ConnectTarget = $"{ip}:{port}";
+            ConnectElapsedSeconds = 0;
+            ConnectStage = previousClosing.IsCompleted ? "建立 MMS 連線" : "等待前一個連線結束";
+            ConnectError = string.Empty;
+            IsConnecting = true;
+            UpdateConnectingStatus();
+
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            timer.Tick += (_, _) =>
+            {
+                ConnectElapsedSeconds++;
+                UpdateConnectingStatus();
+            };
+            timer.Start();
+
+            var manager = new Iec61850ReportManager.Iec61850ReportManager(ip, port);
+
+            // 網路 I/O 全部在背景執行緒，UI 不會卡住
+            var work = Task.Run(async () =>
+            {
+                if (!previousClosing.IsCompleted)
+                {
+                    await previousClosing.ConfigureAwait(false);
+                    PostConnectStage("建立 MMS 連線");
+                }
+
+                manager.Connect();
+
+                PostConnectStage("掛載 Report");
+
+                manager.SubscribeReport(
+                    rcbRef,
+                    (report, values, parsed) => OnReportReceived(report, values, parsed, generation),
+                    intgPdMs: 5000);
+            });
+
+            // 從背景執行緒更新目前階段 (只更新仍在進行中的這一次連線)
+            void PostConnectStage(string stage) => Dispatcher.UIThread.Post(() =>
+            {
+                if (IsConnecting && _connectionGeneration == generation)
+                {
+                    ConnectStage = stage;
+                    UpdateConnectingStatus();
+                }
+            });
+
+            try
+            {
+                var finished = await Task.WhenAny(work, Task.Delay(Timeout.Infinite, cts.Token));
+
+                if (finished != work)
+                {
+                    // 逾時或使用者取消：背景工作可能還在等設備回應，結束後再釋放
+                    _connectionGeneration++;
+                    ReleaseInBackground(work, manager);
+                    if (_connectCancelledByUser)
+                    {
+                        StatusMessage = "已取消連線";
+                    }
+                    else
+                    {
+                        ConnectError = $"連線逾時：{ip}:{port} 在 {ConnectTimeoutSeconds} 秒內沒有回應，請確認 IP、網路與設備狀態";
+                        StatusMessage = "連線逾時";
+                    }
+                    return;
+                }
+
+                await work; // 有例外會在這裡拋出
+
+                _manager = manager;
+                IsConnected = true;
+                StatusMessage = $"監聽中：{rcbRef}";
+            }
+            catch (Exception ex)
+            {
+                _connectionGeneration++;
+                ReleaseInBackground(work, manager);
+                ConnectError = DescribeError(ex, ip, port, rcbRef);
+                StatusMessage = "連線失敗";
+            }
+            finally
+            {
+                timer.Stop();
+                _connectCts = null;
+                IsConnecting = false;
+                ConnectStage = string.Empty;
+            }
+        }
+
+        [RelayCommand]
+        private void CancelConnect()
+        {
+            if (_connectCts == null) return;
+            _connectCancelledByUser = true;
+            _connectCts.Cancel();
         }
 
         [RelayCommand]
@@ -138,21 +316,66 @@ namespace SubstationMonitor.ViewModels
 
         private void CloseConnection()
         {
-            try { _manager?.Dispose(); }
-            finally
-            {
-                _manager = null;
-                IsConnected = false;
+            var manager = _manager;
+            _manager = null;
+            _connectionGeneration++;
+            IsConnected = false;
 
-                // CID 展開的點位保留，只清除數值；連線期間動態新增的點位移除
-                _allChannels.RemoveAll(c => c.Point == null);
-                foreach (var ch in _allChannels)
-                {
-                    ch.DisplayValue = "-";
-                    ch.LastUpdateTime = "-";
-                }
-                ApplyFilter();
+            // 關閉 RCB、中斷連線也是網路 I/O，改在背景執行
+            if (manager != null)
+                ReleaseInBackground(Task.CompletedTask, manager);
+
+            // CID 展開的點位保留，只清除數值；連線期間動態新增的點位移除
+            _allChannels.RemoveAll(c => c.Point == null);
+            foreach (var ch in _allChannels)
+            {
+                ch.DisplayValue = "-";
+                ch.LastUpdateTime = "-";
             }
+            ApplyFilter();
+        }
+
+        private void ReleaseInBackground(Task pending, Iec61850ReportManager.Iec61850ReportManager manager)
+        {
+            var previous = _closingTask;
+            _closingTask = Task.Run(async () =>
+            {
+                try { await pending.ConfigureAwait(false); } catch { /* 連線失敗的例外已在 UI 顯示 */ }
+                try { await previous.ConfigureAwait(false); } catch { }
+
+                try { manager.Dispose(); }
+                catch (Exception ex) { Console.WriteLine($"[關閉連線失敗] {ex.Message}"); }
+            });
+        }
+
+        private void UpdateConnectingStatus()
+        {
+            StatusMessage = $"正在連線 {ConnectTarget}：{ConnectStage}… {ConnectElapsedSeconds} 秒";
+        }
+
+        /// <summary>
+        /// 把 libiec61850 的錯誤轉成看得懂的說明，並保留原始錯誤碼方便排查。
+        /// </summary>
+        private static string DescribeError(Exception ex, string ip, int port, string rcbRef)
+        {
+            if (ex is not IedConnectionException ice)
+                return ex.Message;
+
+            var code = ice.GetIedClientError();
+            string hint = code switch
+            {
+                IedClientError.IED_ERROR_CONNECTION_REJECTED or IedClientError.IED_ERROR_TIMEOUT =>
+                    $"無法連到 {ip}:{port}，設備沒有回應或拒絕連線，請確認 IP、Port、網路與設備狀態",
+                IedClientError.IED_ERROR_CONNECTION_LOST or IedClientError.IED_ERROR_NOT_CONNECTED =>
+                    "連線中斷",
+                IedClientError.IED_ERROR_OBJECT_DOES_NOT_EXIST or IedClientError.IED_ERROR_OBJECT_REFERENCE_INVALID =>
+                    $"設備上找不到 RCB {rcbRef}，請確認 Report 與包號",
+                IedClientError.IED_ERROR_ACCESS_DENIED =>
+                    $"RCB {rcbRef} 被拒絕存取，可能已被其他用戶端佔用，請換一個包號",
+                _ => ice.Message
+            };
+
+            return $"{hint} [{code}]";
         }
 
         [RelayCommand]
@@ -163,6 +386,7 @@ namespace SubstationMonitor.ViewModels
             {
                 SearchFilter = string.Empty;
                 foreach (var f in DaFilters) f.IsSelected = false;
+                foreach (var k in KeywordFilters) k.IsSelected = false;
             }
             finally
             {
@@ -171,27 +395,75 @@ namespace SubstationMonitor.ViewModels
             ApplyFilter();
         }
 
+        [RelayCommand]
+        private void AddKeyword()
+        {
+            string keyword = NewKeyword?.Trim() ?? string.Empty;
+            if (keyword.Length == 0) return;
+
+            // 已存在 (不分大小寫) 就直接選取，不重複新增
+            var option = FindKeyword(keyword);
+            if (option == null)
+            {
+                option = AddKeywordOption(keyword);
+                SaveKeywords();
+            }
+
+            NewKeyword = string.Empty;
+            option.IsSelected = true;
+        }
+
+        [RelayCommand]
+        private void RemoveKeyword(KeywordFilterOption? option)
+        {
+            if (option == null) return;
+
+            option.PropertyChanged -= OnFilterOptionPropertyChanged;
+            KeywordFilters.Remove(option);
+            SaveKeywords();
+
+            if (option.IsSelected) ApplyFilter();
+        }
+
+        private KeywordFilterOption? FindKeyword(string keyword) =>
+            KeywordFilters.FirstOrDefault(k => string.Equals(k.Keyword, keyword, StringComparison.OrdinalIgnoreCase));
+
+        private KeywordFilterOption AddKeywordOption(string keyword)
+        {
+            var option = new KeywordFilterOption(keyword);
+            option.PropertyChanged += OnFilterOptionPropertyChanged;
+            KeywordFilters.Add(option);
+            return option;
+        }
+
+        private void SaveKeywords() => KeywordStore.Save(KeywordFilters.Select(k => k.Keyword));
+
         // 批次調整篩選條件時暫停重算，最後只算一次
         private bool _suppressFilter;
 
-        private void OnDaFilterPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        private void OnFilterOptionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            // DaFilterOption 與 KeywordFilterOption 都有 IsSelected
             if (e.PropertyName == nameof(DaFilterOption.IsSelected))
                 ApplyFilter();
         }
 
 
         [RelayCommand]
-        private void StopReport()
+        private async Task StopReportAsync()
         {
-            if (_manager != null && IsConnected)
-            {
-                bool success = _manager.UnsubscribeReport(RcbRef);
-                StatusMessage = success ? "Report 已暫停" : "找不到指定的 Report";
-            }
+            var manager = _manager;
+            if (manager == null || !IsConnected) return;
+
+            string rcbRef = RcbRef;
+            StatusMessage = $"正在停讀 Report：{rcbRef}…";
+
+            // 寫入 RCB 是網路 I/O，改在背景執行
+            bool success = await Task.Run(() => manager.UnsubscribeReport(rcbRef));
+            StatusMessage = success ? "Report 已暫停" : "找不到指定的 Report";
         }
 
-        private void OnReportReceived(Report report, MmsValue dataSetValues, Dictionary<string, MmsValue> parsedDict)
+        private void OnReportReceived(Report report, MmsValue dataSetValues, Dictionary<string, MmsValue> parsedDict, int generation)
         {
             if (parsedDict == null || parsedDict.Count == 0) return;
 
@@ -258,6 +530,9 @@ namespace SubstationMonitor.ViewModels
 
             Dispatcher.UIThread.Post(() =>
             {
+                // 已斷線、逾時或改連其他設備：舊連線遲到的 Report 不更新畫面
+                if (generation != _connectionGeneration) return;
+
                 foreach (var (channel, value, time) in matched)
                 {
                     channel.DisplayValue = value;
@@ -298,9 +573,20 @@ namespace SubstationMonitor.ViewModels
             var matchers = BuildKeywordMatchers(SearchFilter);
             var selectedPaths = DaFilters.Where(f => f.IsSelected).Select(f => f.DaPath).ToHashSet(StringComparer.Ordinal);
 
+            // 每個關鍵字標籤內部為 AND，標籤之間為 OR
+            var keywordTags = KeywordFilters
+                .Where(k => k.IsSelected)
+                .Select(k => BuildKeywordMatchers(k.Keyword))
+                .Where(m => m.Count > 0)
+                .ToList();
+
             var filtered = _allChannels.Where(c =>
-                (selectedPaths.Count == 0 || selectedPaths.Contains(c.DaPath)) &&
-                matchers.All(m => m(c.TagName ?? string.Empty)));
+            {
+                string tag = c.TagName ?? string.Empty;
+                return (selectedPaths.Count == 0 || selectedPaths.Contains(c.DaPath)) &&
+                       (keywordTags.Count == 0 || keywordTags.Any(tagMatchers => tagMatchers.All(m => m(tag)))) &&
+                       matchers.All(m => m(tag));
+            });
 
             Channels.Clear();
 
@@ -345,7 +631,7 @@ namespace SubstationMonitor.ViewModels
 
         private void BuildDaFilters()
         {
-            foreach (var f in DaFilters) f.PropertyChanged -= OnDaFilterPropertyChanged;
+            foreach (var f in DaFilters) f.PropertyChanged -= OnFilterOptionPropertyChanged;
             DaFilters.Clear();
 
             var groups = _allChannels
@@ -357,29 +643,47 @@ namespace SubstationMonitor.ViewModels
             foreach (var g in groups)
             {
                 var option = new DaFilterOption(g.Key, g.Count());
-                option.PropertyChanged += OnDaFilterPropertyChanged;
+                option.PropertyChanged += OnFilterOptionPropertyChanged;
                 DaFilters.Add(option);
             }
         }
 
         public void LoadCid(string filePath)
         {
+            if (!IsIdle)
+            {
+                StatusMessage = "連線中無法更換 CID，請先斷線";
+                return;
+            }
+
+            if (!File.Exists(filePath))
+            {
+                StatusMessage = "CID 檔案不存在";
+                return;
+            }
+
+            SclDocument scl;
+            try
+            {
+                // 先解析成功才替換目前的 CID，解析失敗時保留原本載入的內容
+                scl = SclDocument.Load(filePath);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"CID 讀取失敗：{ex.Message}";
+                return;
+            }
+
             try
             {
                 Reports.Clear();
                 SelectedReport = null;
-                _scl = null;
-
-                if (!File.Exists(filePath))
-                {
-                    StatusMessage = "CID 檔案不存在";
-                    return;
-                }
-
-                var scl = SclDocument.Load(filePath);
                 _scl = scl;
 
                 CidFilePath = filePath;
+                CidReportSummary = scl.Ieds.Count > 1
+                    ? $"{scl.Reports.Count} 個 Report · 檔案內共 {scl.Ieds.Count} 個 IED"
+                    : $"{scl.Reports.Count} 個 Report";
 
                 foreach (var rc in scl.Reports)
                 {
@@ -413,9 +717,45 @@ namespace SubstationMonitor.ViewModels
                 Reports.Clear();
                 SelectedReport = null;
                 _scl = null;
+                CidFilePath = string.Empty;
 
-                StatusMessage = $"CID 讀取失敗: {ex.Message}";
+                StatusMessage = $"CID 讀取失敗：{ex.Message}";
             }
+        }
+
+        [RelayCommand]
+        private void OpenCidFolder()
+        {
+            if (!File.Exists(CidFilePath)) return;
+
+            try
+            {
+                // 開啟檔案總管並選取 CID 檔
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{CidFilePath}\"");
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"無法開啟資料夾：{ex.Message}";
+            }
+        }
+
+        [RelayCommand]
+        private void ApplyCidIp()
+        {
+            if (!string.IsNullOrWhiteSpace(CidIp))
+                Ip = CidIp;
+        }
+
+        // 目前 Report 所屬 IED 的資訊 (名稱、廠牌、型號) 與 CID Communication 中的 IP
+        private void UpdateIedInfo(ReportInfo? report)
+        {
+            string? iedName = report?.Control?.IedName;
+            var ied = _scl?.Ieds.FirstOrDefault(i => i.Name == iedName) ?? (_scl?.Ieds.Count == 1 ? _scl.Ieds[0] : null);
+
+            CidIp = ied?.Ip;
+            CidIedSummary = ied == null
+                ? (_scl == null ? string.Empty : "找不到 IED")
+                : string.Join(" · ", new[] { ied.Name, ied.Manufacturer, ied.Type }.Where(s => !string.IsNullOrWhiteSpace(s)));
         }
 
         private void BuildChannels(ReportInfo? report)
@@ -438,6 +778,9 @@ namespace SubstationMonitor.ViewModels
             }
 
             _channelsByFcda = lookup;
+            ReportPointSummary = report == null
+                ? string.Empty
+                : $"DataSet {report.Dataset} · {_allChannels.Count} 個 DA 點位";
             BuildDaFilters();
             ApplyFilter();
         }
@@ -674,6 +1017,14 @@ namespace SubstationMonitor.ViewModels
                     return "-";
             }
         }
-        public void Dispose() => Disconnect();
+        public void Dispose()
+        {
+            // 程式結束時同步釋放，確保 RCB 被關閉
+            _connectCts?.Cancel();
+            var manager = _manager;
+            _manager = null;
+            try { manager?.Dispose(); }
+            catch (Exception ex) { Console.WriteLine($"[關閉連線失敗] {ex.Message}"); }
+        }
     }
 }

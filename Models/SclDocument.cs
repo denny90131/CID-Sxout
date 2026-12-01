@@ -84,6 +84,11 @@ namespace SubstationMonitor.Models
     }
 
     /// <summary>
+    /// IED 基本資訊；Ip 取自 Communication 區段的 ConnectedAP (找不到為 null)。
+    /// </summary>
+    public sealed record IedInfo(string Name, string Manufacturer, string Type, string? Ip);
+
+    /// <summary>
     /// 離線解析 CID/SCD：ReportControl、DataSet 與 DataTypeTemplates，
     /// 不需連線即可展開出所有 DA 點位。
     /// </summary>
@@ -101,6 +106,8 @@ namespace SubstationMonitor.Models
 
         public List<ReportControlInfo> Reports { get; } = new();
 
+        public List<IedInfo> Ieds { get; } = new();
+
         public static SclDocument Load(string filePath) => new(XDocument.Load(filePath));
 
         private SclDocument(XDocument doc)
@@ -110,9 +117,22 @@ namespace SubstationMonitor.Models
             var templates = Child(root, "DataTypeTemplates");
             if (templates != null) ParseTemplates(templates);
 
+            // Communication：iedName -> 第一個 IP
+            var ipByIed = new Dictionary<string, string>();
+            foreach (var cap in root.Descendants().Where(e => e.Name.LocalName == "ConnectedAP"))
+            {
+                string capIed = Attr(cap, "iedName");
+                var ip = Child(cap, "Address")?.Elements()
+                    .FirstOrDefault(p => p.Name.LocalName == "P" && Attr(p, "type") == "IP")?.Value.Trim();
+                if (!string.IsNullOrEmpty(capIed) && !string.IsNullOrEmpty(ip) && !ipByIed.ContainsKey(capIed))
+                    ipByIed[capIed] = ip;
+            }
+
             foreach (var ied in Children(root, "IED"))
             {
                 string iedName = Attr(ied, "name");
+                Ieds.Add(new IedInfo(iedName, Attr(ied, "manufacturer"), Attr(ied, "type"),
+                    ipByIed.TryGetValue(iedName, out var iedIp) ? iedIp : null));
                 foreach (var ld in ied.Descendants().Where(e => e.Name.LocalName == "LDevice"))
                 {
                     string ldInst = Attr(ld, "inst");
