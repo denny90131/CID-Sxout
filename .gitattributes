@@ -1,0 +1,2 @@
+# shell 指令碼一律使用 LF，避免在 WSL / Linux 執行時出錯
+*.sh text eol=lf

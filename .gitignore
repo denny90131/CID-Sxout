@@ -1,0 +1,45 @@
+# 建置產物
+bin/
+obj/
+out/
+publish/
+dist/
+artifacts/
+branding/out/
+coverage/
+TestResults/
+*.nupkg
+
+# IDE
+.vs/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# 機密與環境設定
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+appsettings.Production.json
+appsettings.Development.json
+
+# Claude Code 個人設定
+CLAUDE.local.md
+.claude/settings.local.json
+
+# 本機程式碼索引 (codegraph 產生的資料庫)
+.codegraph/
+
+# 作業系統
+.DS_Store
+Thumbs.db
+
+# 其他
+*.log
