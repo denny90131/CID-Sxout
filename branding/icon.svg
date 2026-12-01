@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- CID Sxout 圖示原始檔：放大鏡 + 點位樹 (IED → DA)。配色取自 Views/MainWindow.axaml。
+       修改後依 branding/IconGen.cs 開頭的用法重新產生，再把 AppIcon.ico 複製到 Assets/、icon-256.png 複製到 branding/。 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#173540"/>
+      <stop offset="1" stop-color="#0B1117"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FE3D2"/>
+      <stop offset="1" stop-color="#19C3B1"/>
+    </linearGradient>
+    <linearGradient id="handle" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#19C3B1"/>
+      <stop offset="1" stop-color="#0E8F82"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 背景 -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#bg)"/>
+  <rect x="36" y="36" width="952" height="952" rx="212" fill="none" stroke="#2A3A47" stroke-width="8"/>
+
+  <!-- 鏡片 -->
+  <circle cx="440" cy="440" r="250" fill="#081016" fill-opacity="0.75"/>
+
+  <!-- 點位樹 -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M330 350 V560 H450" stroke="#D6E2EA" stroke-width="30"/>
+    <path d="M330 450 H450" stroke="#D6E2EA" stroke-width="30"/>
+    <path d="M400 340 H560" stroke="#5B6E7A" stroke-width="26"/>
+    <path d="M540 450 H590" stroke="#5B6E7A" stroke-width="26"/>
+    <path d="M540 560 H590" stroke="#5B6E7A" stroke-width="26"/>
+  </g>
+  <circle cx="330" cy="340" r="40" fill="#D6E2EA"/>
+  <circle cx="490" cy="450" r="36" fill="#38BDF8"/>
+  <circle cx="490" cy="560" r="36" fill="#F5B942"/>
+
+  <!-- 鏡框與握把 -->
+  <circle cx="440" cy="440" r="250" fill="none" stroke="url(#ring)" stroke-width="64"/>
+  <path d="M652 652 L818 818" stroke="url(#handle)" stroke-width="108" stroke-linecap="round"/>
+</svg>

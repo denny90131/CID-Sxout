@@ -4,6 +4,7 @@
      x:Class="CidSxout.Views.MainWindow"
      x:DataType="vm:MainViewModel"
      Title="CID Sxout"
+     Icon="/Assets/AppIcon.ico"
      Width="1920" Height="1080"
      Background="#0B1117"
      RequestedThemeVariant="Dark"
@@ -404,12 +405,12 @@
             <StackPanel VerticalAlignment="Center"
                         Spacing="2">
 
-                <TextBlock Text="變電站即時監測"
+                <TextBlock Text="CID Sxout"
                            FontSize="22"
                            FontWeight="Bold"
                            Foreground="#F2F7FA"/>
 
-                <TextBlock Text="Substation Real-Time Monitor · IEC 61850"
+                <TextBlock Text="IEC 61850 變電站即時監測 · Substation Real-Time Monitor"
                            FontSize="12"
                            Foreground="#718593"/>
             </StackPanel>
