@@ -3,6 +3,9 @@ bin/
 obj/
 out/
 publish/
+dist/
+artifacts/
+branding/out/
 coverage/
 TestResults/
 *.nupkg

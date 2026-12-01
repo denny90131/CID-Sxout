@@ -1,0 +1,125 @@
+<p align="center">
+  <img src="branding/icon-256.png" width="128" height="128" alt="CID Sxout 圖示">
+</p>
+
+<h1 align="center">CID Sxout</h1>
+
+<p align="center">
+  IEC 61850 變電站即時監測桌面程式：載入 CID 就能離線看到所有 Report 點位，連上 IED 後即時更新數值。
+</p>
+
+<p align="center">
+  <a href="https://github.com/denny90131/CID-Sxout/releases/latest"><b>⬇ 下載最新版</b></a>
+  ·
+  <a href="https://github.com/denny90131/CID-Sxout/actions/workflows/installers.yml"><img src="https://github.com/denny90131/CID-Sxout/actions/workflows/installers.yml/badge.svg" alt="安裝檔建置狀態"></a>
+</p>
+
+---
+
+## 下載
+
+到 **[最新 Release](https://github.com/denny90131/CID-Sxout/releases/latest)** 頁面，依作業系統下載對應的檔案（`<版本>` 為版本號，例如 `1.2.0`）：
+
+| 作業系統 | 架構 | 檔案 | 說明 |
+|---|---|---|---|
+| Windows 10 / 11 | x64 | `CID-Sxout-<版本>-win-x64-setup.exe` | 一般電腦選這個 |
+| Windows 11 | ARM64 | `CID-Sxout-<版本>-win-arm64-setup.exe` | Surface Pro X、Snapdragon 筆電等 |
+| Ubuntu / Debian | x64 | `CID-Sxout-<版本>-linux-x64.deb` | |
+| Ubuntu / Debian | ARM64 | `CID-Sxout-<版本>-linux-arm64.deb` | Raspberry Pi（64 位元系統）等 |
+| 其他 Linux | x64 / ARM64 | `CID-Sxout-<版本>-linux-<架構>.tar.gz` | 免安裝，解壓縮即可執行 |
+
+每個 Release 都附有 `SHA256SUMS.txt`，可用來核對下載的檔案是否完整。
+
+> **macOS 目前不支援。** 通訊用的 libiec61850 套件沒有附 macOS 版的原生程式庫，程式雖能開啟，但無法連線 IED。
+
+## 安裝
+
+### Windows
+
+1. 執行 `CID-Sxout-<版本>-win-x64-setup.exe`。
+2. 安裝檔沒有程式碼簽章，Windows SmartScreen 可能顯示「Windows 已保護您的電腦」：點 **其他資訊** → **仍要執行**。
+3. 預設安裝給目前使用者，不需要系統管理員權限；若要裝給這台電腦的所有使用者，在第一個畫面選擇即可。
+
+升級時直接執行新版安裝檔，會覆蓋舊版並保留設定。解除安裝：Windows 設定 → 應用程式 → CID Sxout。
+
+### Ubuntu / Debian
+
+```bash
+sudo apt install ./CID-Sxout-<版本>-linux-x64.deb
+cid-sxout
+```
+
+安裝後也可以從應用程式選單開啟。介面為中文，系統若沒有中文字型會顯示方框，請安裝：
+
+```bash
+sudo apt install fonts-noto-cjk
+```
+
+### 其他 Linux（tar.gz）
+
+```bash
+tar -xzf CID-Sxout-<版本>-linux-x64.tar.gz
+./CID-Sxout/CidSxout
+```
+
+需要系統已安裝 ICU（`libicu`）、X11 與 fontconfig；多數桌面發行版預設都有。
+
+## 使用方式
+
+1. **載入 CID**：把 CID / SCD 檔拖進視窗，或點選檔案。程式會離線展開每個 Report DataSet 的所有 DA 點位，並顯示 Trigger Options。
+2. **選擇 Report**：選要訂閱的 Report 與包號。可用 DA Reference 關鍵字、DA 快速篩選與關鍵字標籤縮小點位範圍。
+3. **連線 IED**：輸入 IP 後連線（CID 中設定的 IP 可一鍵套用）。連線最多等 20 秒，過程中可以取消；連上後各點位卡片會隨 Report 即時更新。
+
+篩選規則：輸入框以空白分隔多個關鍵字時需全部符合，支援 `*`、`?` 萬用字元；關鍵字標籤之間為「或」。標籤儲存在 `%AppData%\CidSxout\keywords.json`（Linux 為 `~/.config/CidSxout/keywords.json`）。
+
+## 開發
+
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。
+
+```bash
+dotnet build   # 建置
+dotnet run     # 執行
+```
+
+| 技術 | 版本 |
+|---|---|
+| .NET / C# | `net10.0` |
+| UI | Avalonia 12.1.2（Fluent Theme）+ CommunityToolkit.Mvvm 8.4.2 |
+| IEC 61850 通訊 | `Iec61850.Manager` 2.0.0（`iec61850dotnet` 1.6.2，libiec61850 的 .NET 包裝） |
+
+目錄架構與開發規範見 [CLAUDE.md](CLAUDE.md)。
+
+### 圖示
+
+原始檔為 [`branding/icon.svg`](branding/icon.svg)。修改後重新產生 PNG 與 ICO：
+
+```bash
+cd branding
+dotnet run IconGen.cs -- icon.svg out
+```
+
+再把 `out/AppIcon.ico` 複製到 `Assets/`、`out/icon-256.png` 複製到 `branding/`。
+
+## 發版流程
+
+安裝檔由 GitHub Actions（[`.github/workflows/installers.yml`](.github/workflows/installers.yml)）自動產生，每個平台都會發佈、打包，並在 x64 上實際安裝與啟動測試。
+
+| 時機 | 產出 | 版本號 | 取得方式 |
+|---|---|---|---|
+| 開 PR 到 `main` | 測試安裝檔 | `0.0.0-pr.<PR 編號>.<執行次數>` | PR 的 Checks → 該次執行 → **Artifacts**（保留 14 天） |
+| 推送 Tag `vX.Y.Z` | 正式安裝檔 | `X.Y.Z` | 自動建立 GitHub Release |
+| 推送 Tag `vX.Y.Z-rc.N` 等 | 預覽版安裝檔 | `X.Y.Z-rc.N` | 建立標示為 Pre-release 的 Release |
+
+發布正式版：
+
+```bash
+git checkout main && git pull
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+## 第三方元件與授權
+
+- [libiec61850](https://github.com/mz-automation/libiec61850)（MZ Automation）：**GPLv3** 雙重授權（亦提供商業授權）。安裝檔內附其原生程式庫。目前使用的 `iec61850dotnet` 是非官方重新編譯的套件，若要對外散布本程式，請先確認授權條件。
+- [Avalonia](https://github.com/AvaloniaUI/Avalonia)：MIT
+- [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)：MIT
