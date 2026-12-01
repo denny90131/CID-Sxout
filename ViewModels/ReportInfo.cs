@@ -1,6 +1,6 @@
-using SubstationMonitor.Models;
+using CidSxout.Models;
 
-namespace SubstationMonitor.ViewModels
+namespace CidSxout.ViewModels
 {
     public class ReportInfo
     {

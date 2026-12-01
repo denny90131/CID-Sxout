@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
 
-namespace SubstationMonitor.Models
+namespace CidSxout.Models
 {
     /// <summary>
     /// ReportControl 的觸發條件 (SCL &lt;TrgOps&gt;)。

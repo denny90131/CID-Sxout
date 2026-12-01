@@ -1,6 +1,6 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace SubstationMonitor.ViewModels;
+namespace CidSxout.ViewModels;
 
 public abstract class ViewModelBase : ObservableObject
 {

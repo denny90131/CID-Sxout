@@ -11,9 +11,9 @@ using CommunityToolkit.Mvvm.Input;
 using IEC61850.Client;
 using IEC61850.Common;
 using Iec61850ReportManager;
-using SubstationMonitor.Models;
+using CidSxout.Models;
 
-namespace SubstationMonitor.ViewModels
+namespace CidSxout.ViewModels
 {
     public partial class MainViewModel : ObservableObject, IDisposable
     {

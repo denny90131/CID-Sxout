@@ -1,7 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using SubstationMonitor.Models;
+using CidSxout.Models;
 
-namespace SubstationMonitor.ViewModels
+namespace CidSxout.ViewModels
 {
     public partial class ChannelViewModel : ObservableObject
     {

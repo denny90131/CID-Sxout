@@ -1,10 +1,10 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using SubstationMonitor.ViewModels;
-using SubstationMonitor.Views;
+using CidSxout.ViewModels;
+using CidSxout.Views;
 
-namespace SubstationMonitor;
+namespace CidSxout;
 
 public partial class App : Application
 {

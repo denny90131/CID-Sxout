@@ -1,10 +1,10 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
-using SubstationMonitor.ViewModels;
+using CidSxout.ViewModels;
 using System.Linq;
 
-namespace SubstationMonitor.Views;
+namespace CidSxout.Views;
 
 public partial class MainWindow : Window
 {

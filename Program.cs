@@ -1,7 +1,7 @@
 ﻿using Avalonia;
 using System;
 
-namespace SubstationMonitor;
+namespace CidSxout;
 
 sealed class Program
 {

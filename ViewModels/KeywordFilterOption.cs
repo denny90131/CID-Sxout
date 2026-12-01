@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace SubstationMonitor.ViewModels
+namespace CidSxout.ViewModels
 {
     /// <summary>
     /// 使用者自訂的關鍵字快速篩選標籤 (例如 MMXU1、GGIO1、phsA)。

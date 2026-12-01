@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace SubstationMonitor.ViewModels
+namespace CidSxout.ViewModels
 {
     /// <summary>
     /// DA 快速篩選標籤 (依 DO 以下的 DA 路徑分組，例如 stVal、q、cVal.mag.f)。

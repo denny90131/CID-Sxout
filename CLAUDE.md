@@ -1,6 +1,6 @@
 # 專案指令
 
-IEC 61850 變電站即時監測桌面程式：載入 CID/SCD 後離線展開 Report DataSet 的 DA 點位，連線 IED 後訂閱 BRCB/URCB 並即時更新數值。
+CID Sxout（程式碼 namespace／組件名稱為 `CidSxout`）：IEC 61850 變電站即時監測桌面程式，載入 CID/SCD 後離線展開 Report DataSet 的 DA 點位，連線 IED 後訂閱 BRCB/URCB 並即時更新數值。
 
 ## 技術棧與指令
 - 框架：.NET 10 (`net10.0`) / C#（`Nullable` 啟用）/ Avalonia 12.1.2（Fluent Theme）/ CommunityToolkit.Mvvm 8.4.2
