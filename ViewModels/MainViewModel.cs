@@ -63,6 +63,13 @@ namespace SubstationMonitor.ViewModels
         // 畫面上實際顯示的過濾後集合
         public ObservableCollection<ChannelViewModel> Channels { get; } = new();
 
+        // DA 快速篩選標籤 (依目前 Report 的 DA 路徑分組)；全部未選 = 不限制
+        public ObservableCollection<DaFilterOption> DaFilters { get; } = new();
+
+        // 篩選結果摘要，例如「顯示 23 / 133 個點位」
+        [ObservableProperty]
+        private string _filterSummary = string.Empty;
+
         // 當 SearchFilter 數值改變時，CommunityToolkit 會自動觸發這個方法
         partial void OnSearchFilterChanged(string value)
         {
@@ -151,7 +158,26 @@ namespace SubstationMonitor.ViewModels
         [RelayCommand]
         private void ClearFilter()
         {
-        SearchFilter = string.Empty;
+            _suppressFilter = true;
+            try
+            {
+                SearchFilter = string.Empty;
+                foreach (var f in DaFilters) f.IsSelected = false;
+            }
+            finally
+            {
+                _suppressFilter = false;
+            }
+            ApplyFilter();
+        }
+
+        // 批次調整篩選條件時暫停重算，最後只算一次
+        private bool _suppressFilter;
+
+        private void OnDaFilterPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(DaFilterOption.IsSelected))
+                ApplyFilter();
         }
 
 
@@ -267,14 +293,14 @@ namespace SubstationMonitor.ViewModels
 
         private void ApplyFilter()
         {
-            var keyword = SearchFilter?.Trim();
+            if (_suppressFilter) return;
 
-            var filtered = string.IsNullOrWhiteSpace(keyword)
-                ? _allChannels
-                : _allChannels.Where(c =>
-                    !string.IsNullOrEmpty(c.TagName) &&
-                    c.TagName.Contains(keyword, StringComparison.OrdinalIgnoreCase)
-                ).ToList();
+            var matchers = BuildKeywordMatchers(SearchFilter);
+            var selectedPaths = DaFilters.Where(f => f.IsSelected).Select(f => f.DaPath).ToHashSet(StringComparer.Ordinal);
+
+            var filtered = _allChannels.Where(c =>
+                (selectedPaths.Count == 0 || selectedPaths.Contains(c.DaPath)) &&
+                matchers.All(m => m(c.TagName ?? string.Empty)));
 
             Channels.Clear();
 
@@ -283,6 +309,57 @@ namespace SubstationMonitor.ViewModels
                 Channels.Add(ch);
             }
 
+            FilterSummary = _allChannels.Count == 0
+                ? string.Empty
+                : $"顯示 {Channels.Count} / {_allChannels.Count} 個點位";
+        }
+
+        /// <summary>
+        /// 關鍵字以空白分隔，全部符合才顯示 (AND)；可用 * (任意字元) 與 ? (單一字元) 萬用字元，不分大小寫。
+        /// </summary>
+        private static List<Func<string, bool>> BuildKeywordMatchers(string? text)
+        {
+            var result = new List<Func<string, bool>>();
+            if (string.IsNullOrWhiteSpace(text)) return result;
+
+            foreach (var term in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (term.IndexOfAny(['*', '?']) < 0)
+                {
+                    result.Add(s => s.Contains(term, StringComparison.OrdinalIgnoreCase));
+                    continue;
+                }
+
+                // 萬用字元比對的是 Reference 中的某一段，不必從頭符合
+                string pattern = System.Text.RegularExpressions.Regex.Escape(term)
+                    .Replace(@"\*", ".*")
+                    .Replace(@"\?", ".");
+                var regex = new System.Text.RegularExpressions.Regex(
+                    pattern,
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                result.Add(s => regex.IsMatch(s));
+            }
+
+            return result;
+        }
+
+        private void BuildDaFilters()
+        {
+            foreach (var f in DaFilters) f.PropertyChanged -= OnDaFilterPropertyChanged;
+            DaFilters.Clear();
+
+            var groups = _allChannels
+                .Where(c => !string.IsNullOrEmpty(c.DaPath))
+                .GroupBy(c => c.DaPath, StringComparer.Ordinal)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key, StringComparer.Ordinal);
+
+            foreach (var g in groups)
+            {
+                var option = new DaFilterOption(g.Key, g.Count());
+                option.PropertyChanged += OnDaFilterPropertyChanged;
+                DaFilters.Add(option);
+            }
         }
 
         public void LoadCid(string filePath)
@@ -361,6 +438,7 @@ namespace SubstationMonitor.ViewModels
             }
 
             _channelsByFcda = lookup;
+            BuildDaFilters();
             ApplyFilter();
         }
 

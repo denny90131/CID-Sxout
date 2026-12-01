@@ -29,6 +29,8 @@ namespace SubstationMonitor.ViewModels
 
         public string Fc => Point?.Fc ?? string.Empty;
 
+        public string DaPath => Point?.DaPath ?? string.Empty;
+
         public string BType => Point?.BType ?? string.Empty;
 
         // ===== Trigger Options =====

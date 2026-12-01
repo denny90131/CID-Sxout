@@ -47,6 +47,9 @@ namespace SubstationMonitor.Models
         /// <summary>DA Reference：LD/LN.DO.DA (不含 FC)</summary>
         public required string DaReference { get; init; }
 
+        /// <summary>DO 以下的 DA 路徑 (例如 stVal、q、cVal.mag.f)，供快速篩選；型別無法解析時為空字串</summary>
+        public string DaPath { get; internal set; } = string.Empty;
+
         public required string Fc { get; init; }
 
         public required string BType { get; init; }
@@ -196,7 +199,15 @@ namespace SubstationMonitor.Models
 
             var points = new List<DaPoint>();
             if (TryExpand(iedName, f, lnName, objRef, fcdaRef, points))
+            {
+                string doRef = $"{domain}/{lnName}.{f.DoName}.";
+                foreach (var p in points)
+                {
+                    if (p.DaReference.StartsWith(doRef, StringComparison.Ordinal))
+                        p.DaPath = p.DaReference[doRef.Length..];
+                }
                 return points;
+            }
 
             // 型別無法解析：退回以 FCDA 本身當作一個點位
             return new[]

@@ -158,13 +158,42 @@
         <Setter Property="Foreground" Value="#35D6C4"/>
     </Style>
 
+
+    <!-- =========================
+         DA 快速篩選標籤
+         ========================= -->
+    <Style Selector="ToggleButton.DaFilter">
+        <Setter Property="Background" Value="#131F29"/>
+        <Setter Property="Foreground" Value="#9AAEBB"/>
+        <Setter Property="BorderBrush" Value="#2A3A47"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="11,4"/>
+        <Setter Property="Margin" Value="0,0,8,8"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontFamily" Value="Consolas, monospace"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+
+    <Style Selector="ToggleButton.DaFilter:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="#1A2A35"/>
+        <Setter Property="BorderBrush" Value="#3A4D5A"/>
+        <Setter Property="Foreground" Value="#D6E2EA"/>
+    </Style>
+
+    <Style Selector="ToggleButton.DaFilter:checked /template/ ContentPresenter">
+        <Setter Property="Background" Value="#0F2E2B"/>
+        <Setter Property="BorderBrush" Value="#19C3B1"/>
+        <Setter Property="Foreground" Value="#35D6C4"/>
+    </Style>
+
 </Window.Styles>
 
 
 <!-- =========================================================
      主畫面
      ========================================================= -->
-<Grid RowDefinitions="Auto,Auto,*"
+<Grid RowDefinitions="Auto,Auto,Auto,*"
       Margin="28">
 
 
@@ -257,7 +286,7 @@
 
                 <TextBox Text="{Binding CidFilePath}"
                         Width="260"
-                        Watermark="尚未選擇 CID..."
+                        PlaceholderText="尚未選擇 CID..."
                         IsReadOnly="True"
                         ToolTip.Tip="{Binding CidFilePath}"/>
 
@@ -383,15 +412,15 @@
             ================================================= -->
         <StackPanel Spacing="4">
 
-            <TextBlock Text="TAG 路徑篩選"
+            <TextBlock Text="DA Reference 篩選"
                     FontSize="11"
                     Foreground="#7E919E"
                     FontWeight="Medium"/>
 
             <TextBox Text="{Binding SearchFilter, UpdateSourceTrigger=PropertyChanged}"
                     Width="260"
-                    Watermark="輸入 TAG 路徑..."
-                    ToolTip.Tip="依 TAG 路徑篩選，例如：TianYin、MMXU1、LLN0"/>
+                    PlaceholderText="例如：MMXU1 phsA  或  *Ind*stVal"
+                    ToolTip.Tip="依 DA Reference 篩選，不分大小寫&#x0a;・空白分隔多個關鍵字，需全部符合&#x0a;・* 代表任意字元，? 代表單一字元&#x0a;例如：MMXU1 phsA、GGIO1 stVal、*Ind1?.stVal"/>
 
         </StackPanel>
 
@@ -443,9 +472,55 @@
 
 
     <!-- =====================================================
+         DA 快速篩選
+         ===================================================== -->
+    <Grid Grid.Row="2"
+          ColumnDefinitions="Auto,*,Auto"
+          Margin="0,0,0,18"
+          IsVisible="{Binding FilterSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+
+        <TextBlock Grid.Column="0"
+                   Text="DA 快速篩選"
+                   FontSize="11"
+                   Foreground="#7E919E"
+                   FontWeight="Medium"
+                   VerticalAlignment="Top"
+                   Margin="0,6,14,0"
+                   ToolTip.Tip="點選要顯示的 DA，可多選；全部不選 = 顯示全部"/>
+
+        <ItemsControl Grid.Column="1"
+                      ItemsSource="{Binding DaFilters}">
+
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal"/>
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DaFilterOption">
+                    <ToggleButton Classes="DaFilter"
+                                  Content="{Binding Label}"
+                                  IsChecked="{Binding IsSelected}"
+                                  ToolTip.Tip="{Binding DaPath}"/>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+
+        </ItemsControl>
+
+        <TextBlock Grid.Column="2"
+                   Text="{Binding FilterSummary}"
+                   FontSize="12"
+                   Foreground="#A5B7C1"
+                   VerticalAlignment="Top"
+                   Margin="14,6,0,0"/>
+    </Grid>
+
+
+    <!-- =====================================================
          動態即時數據卡片
          ===================================================== -->
-    <ScrollViewer Grid.Row="2">
+    <ScrollViewer Grid.Row="3">
 
         <ItemsControl ItemsSource="{Binding Channels}">
 
