@@ -1,0 +1,385 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Xml.Linq;
+
+namespace SubstationMonitor.Models
+{
+    /// <summary>
+    /// ReportControl 的觸發條件 (SCL &lt;TrgOps&gt;)。
+    /// </summary>
+    public sealed record TriggerOptions(bool Dchg, bool Qchg, bool Dupd, bool Period, bool Gi)
+    {
+        public static readonly TriggerOptions None = new(false, false, false, false, false);
+
+        public override string ToString()
+        {
+            var list = new List<string>();
+            if (Dchg) list.Add("dchg");
+            if (Qchg) list.Add("qchg");
+            if (Dupd) list.Add("dupd");
+            if (Period) list.Add("period");
+            if (Gi) list.Add("gi");
+            return list.Count == 0 ? "無" : string.Join(" · ", list);
+        }
+    }
+
+    /// <summary>
+    /// DataSet 內的一個 FCDA 成員。
+    /// </summary>
+    public sealed record FcdaInfo(
+        string LdInst,
+        string Prefix,
+        string LnClass,
+        string LnInst,
+        string DoName,
+        string DaName,
+        string Fc);
+
+    /// <summary>
+    /// 由 FCDA 展開後的單一 DA (葉節點) 點位。
+    /// </summary>
+    public sealed class DaPoint
+    {
+        /// <summary>DataSet 成員的 Reference，格式同 libiec61850 GetDataSetDirectory：LD/LN.DO[.DA][FC]</summary>
+        public required string FcdaReference { get; init; }
+
+        /// <summary>DA Reference：LD/LN.DO.DA (不含 FC)</summary>
+        public required string DaReference { get; init; }
+
+        public required string Fc { get; init; }
+
+        public required string BType { get; init; }
+
+        /// <summary>bType = Enum 時對應的 EnumType id</summary>
+        public string? EnumType { get; init; }
+
+        /// <summary>此 DA 在 FCDA MmsValue 結構中的元素索引路徑；空陣列代表 FCDA 本身即為此值。</summary>
+        public required int[] ElementPath { get; init; }
+
+        /// <summary>DA 定義 (DataTypeTemplates) 上的觸發屬性</summary>
+        public bool Dchg { get; init; }
+        public bool Qchg { get; init; }
+        public bool Dupd { get; init; }
+
+        /// <summary>DataTypeTemplates 找不到型別時，以整個 FCDA 當作單一點位</summary>
+        public bool Unresolved { get; init; }
+    }
+
+    public sealed class ReportControlInfo
+    {
+        public required string IedName { get; init; }
+        public required string LdInst { get; init; }
+        public required string LnName { get; init; }
+        public required string Name { get; init; }
+        public required string RptId { get; init; }
+        public required string DataSet { get; init; }
+        public required bool Buffered { get; init; }
+        public required int MaxInstances { get; init; }
+        public required TriggerOptions TrgOps { get; init; }
+        public required IReadOnlyList<FcdaInfo> Members { get; init; }
+    }
+
+    /// <summary>
+    /// 離線解析 CID/SCD：ReportControl、DataSet 與 DataTypeTemplates，
+    /// 不需連線即可展開出所有 DA 點位。
+    /// </summary>
+    public sealed class SclDocument
+    {
+        private sealed record DaDef(string Name, string Fc, string BType, string? Type, int Count, bool Dchg, bool Qchg, bool Dupd);
+        private sealed record DoChild(string Name, bool IsSdo, string? Type, DaDef? Da);
+        private sealed record BdaDef(string Name, string BType, string? Type, int Count);
+
+        private readonly Dictionary<string, Dictionary<string, string>> _lnTypeDos = new();   // LNodeType id -> DO name -> DOType id
+        private readonly Dictionary<string, List<DoChild>> _doTypes = new();                 // DOType id -> children (依 XML 順序)
+        private readonly Dictionary<string, List<BdaDef>> _daTypes = new();                  // DAType id -> BDA
+        private readonly Dictionary<string, Dictionary<int, string>> _enumTypes = new();     // EnumType id -> ord -> 名稱
+        private readonly Dictionary<string, string> _lnTypeByKey = new();                    // "IED|LD|LN" -> lnType
+
+        public List<ReportControlInfo> Reports { get; } = new();
+
+        public static SclDocument Load(string filePath) => new(XDocument.Load(filePath));
+
+        private SclDocument(XDocument doc)
+        {
+            var root = doc.Root ?? throw new InvalidOperationException("SCL 檔案內容為空");
+
+            var templates = Child(root, "DataTypeTemplates");
+            if (templates != null) ParseTemplates(templates);
+
+            foreach (var ied in Children(root, "IED"))
+            {
+                string iedName = Attr(ied, "name");
+                foreach (var ld in ied.Descendants().Where(e => e.Name.LocalName == "LDevice"))
+                {
+                    string ldInst = Attr(ld, "inst");
+                    foreach (var ln in ld.Elements().Where(e => e.Name.LocalName is "LN0" or "LN"))
+                    {
+                        string lnName = LnName(Attr(ln, "prefix"), Attr(ln, "lnClass"), Attr(ln, "inst"));
+                        _lnTypeByKey[$"{iedName}|{ldInst}|{lnName}"] = Attr(ln, "lnType");
+                    }
+                }
+
+                foreach (var ld in ied.Descendants().Where(e => e.Name.LocalName == "LDevice"))
+                {
+                    string ldInst = Attr(ld, "inst");
+                    foreach (var ln in ld.Elements().Where(e => e.Name.LocalName is "LN0" or "LN"))
+                    {
+                        string lnName = LnName(Attr(ln, "prefix"), Attr(ln, "lnClass"), Attr(ln, "inst"));
+                        var dataSets = Children(ln, "DataSet").ToDictionary(d => Attr(d, "name"), d => d);
+
+                        foreach (var rc in Children(ln, "ReportControl"))
+                        {
+                            string name = Attr(rc, "name");
+                            if (string.IsNullOrWhiteSpace(name)) continue;
+
+                            string dsName = Attr(rc, "datSet");
+                            var members = dataSets.TryGetValue(dsName, out var ds)
+                                ? Children(ds, "FCDA").Select(f => new FcdaInfo(
+                                    Attr(f, "ldInst"), Attr(f, "prefix"), Attr(f, "lnClass"),
+                                    Attr(f, "lnInst"), Attr(f, "doName"), Attr(f, "daName"), Attr(f, "fc"))).ToList()
+                                : new List<FcdaInfo>();
+
+                            var trg = Child(rc, "TrgOps");
+                            var trgOps = trg == null
+                                ? TriggerOptions.None
+                                : new TriggerOptions(Bool(trg, "dchg"), Bool(trg, "qchg"), Bool(trg, "dupd"), Bool(trg, "period"), Bool(trg, "gi"));
+
+                            int max = int.TryParse(Child(rc, "RptEnabled")?.Attribute("max")?.Value, out var m) && m > 0 ? m : 1;
+
+                            Reports.Add(new ReportControlInfo
+                            {
+                                IedName = iedName,
+                                LdInst = ldInst,
+                                LnName = lnName,
+                                Name = name,
+                                RptId = Attr(rc, "rptID"),
+                                DataSet = dsName,
+                                Buffered = Bool(rc, "buffered"),
+                                MaxInstances = max,
+                                TrgOps = trgOps,
+                                Members = members
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 將 Report 的 DataSet 成員全部展開為 DA 點位。
+        /// </summary>
+        public List<DaPoint> ExpandDataSet(ReportControlInfo report)
+        {
+            var result = new List<DaPoint>();
+            foreach (var fcda in report.Members)
+            {
+                result.AddRange(ExpandFcda(report.IedName, fcda));
+            }
+            return result;
+        }
+
+        /// <summary>bType = Enum 時，將數值轉為 EnumType 名稱。</summary>
+        public string? GetEnumName(string? enumType, long ord)
+        {
+            if (enumType != null && _enumTypes.TryGetValue(enumType, out var map) && map.TryGetValue((int)ord, out var name))
+                return name;
+            return null;
+        }
+
+        private IEnumerable<DaPoint> ExpandFcda(string iedName, FcdaInfo f)
+        {
+            string lnName = LnName(f.Prefix, f.LnClass, f.LnInst);
+            string domain = iedName + f.LdInst;
+            string objRef = $"{domain}/{lnName}.{f.DoName}" + (string.IsNullOrEmpty(f.DaName) ? "" : "." + f.DaName);
+            string fcdaRef = $"{objRef}[{f.Fc}]";
+
+            var points = new List<DaPoint>();
+            if (TryExpand(iedName, f, lnName, objRef, fcdaRef, points))
+                return points;
+
+            // 型別無法解析：退回以 FCDA 本身當作一個點位
+            return new[]
+            {
+                new DaPoint
+                {
+                    FcdaReference = fcdaRef,
+                    DaReference = objRef,
+                    Fc = f.Fc,
+                    BType = "?",
+                    ElementPath = Array.Empty<int>(),
+                    Unresolved = true
+                }
+            };
+        }
+
+        private bool TryExpand(string iedName, FcdaInfo f, string lnName, string objRef, string fcdaRef, List<DaPoint> points)
+        {
+            if (!_lnTypeByKey.TryGetValue($"{iedName}|{f.LdInst}|{lnName}", out var lnType)) return false;
+            if (!_lnTypeDos.TryGetValue(lnType, out var dos)) return false;
+
+            // doName 可能含 SDO，如 "PhV.phsA"
+            var doSegs = f.DoName.Split('.');
+            if (!dos.TryGetValue(doSegs[0], out var doTypeId)) return false;
+            for (int i = 1; i < doSegs.Length; i++)
+            {
+                if (!_doTypes.TryGetValue(doTypeId, out var children)) return false;
+                var sdo = children.FirstOrDefault(c => c.IsSdo && c.Name == doSegs[i]);
+                if (sdo?.Type == null) return false;
+                doTypeId = sdo.Type;
+            }
+
+            if (string.IsNullOrEmpty(f.DaName))
+            {
+                EnumerateDoType(doTypeId, f.Fc, objRef, fcdaRef, new List<int>(), points);
+                return points.Count > 0;
+            }
+
+            // FCDA 指到 DA 層級 (例如 daName="stVal" 或 "mag.f")
+            if (!_doTypes.TryGetValue(doTypeId, out var doChildren)) return false;
+            var daSegs = f.DaName.Split('.');
+            var da = doChildren.FirstOrDefault(c => !c.IsSdo && c.Name == daSegs[0])?.Da;
+            if (da == null) return false;
+
+            string bType = da.BType;
+            string? type = da.Type;
+            int count = da.Count;
+            for (int i = 1; i < daSegs.Length; i++)
+            {
+                if (type == null || !_daTypes.TryGetValue(type, out var bdas)) return false;
+                var bda = bdas.FirstOrDefault(b => b.Name == daSegs[i]);
+                if (bda == null) return false;
+                bType = bda.BType;
+                type = bda.Type;
+                count = bda.Count;
+            }
+
+            EmitDa(bType, type, count, objRef, fcdaRef, f.Fc, new List<int>(), da, points);
+            return points.Count > 0;
+        }
+
+        private void EnumerateDoType(string doTypeId, string fc, string refPrefix, string fcdaRef, List<int> path, List<DaPoint> points)
+        {
+            if (!_doTypes.TryGetValue(doTypeId, out var children)) return;
+
+            // MMS 的 FC 結構只包含該 FC 的 DA (以及含有該 FC 的 SDO)，順序同 DOType 定義
+            int idx = 0;
+            foreach (var c in children)
+            {
+                if (c.IsSdo)
+                {
+                    if (c.Type == null || !DoTypeHasFc(c.Type, fc, 0)) continue;
+                    EnumerateDoType(c.Type, fc, $"{refPrefix}.{c.Name}", fcdaRef, Append(path, idx), points);
+                    idx++;
+                }
+                else if (c.Da != null && c.Da.Fc == fc)
+                {
+                    EmitDa(c.Da.BType, c.Da.Type, c.Da.Count, $"{refPrefix}.{c.Name}", fcdaRef, fc, Append(path, idx), c.Da, points);
+                    idx++;
+                }
+            }
+        }
+
+        private void EmitDa(string bType, string? type, int count, string daRef, string fcdaRef, string fc, List<int> path, DaDef trg, List<DaPoint> points)
+        {
+            if (count == 0 && bType == "Struct" && type != null && _daTypes.TryGetValue(type, out var bdas))
+            {
+                for (int i = 0; i < bdas.Count; i++)
+                {
+                    var b = bdas[i];
+                    EmitDa(b.BType, b.Type, b.Count, $"{daRef}.{b.Name}", fcdaRef, fc, Append(path, i), trg, points);
+                }
+                return;
+            }
+
+            points.Add(new DaPoint
+            {
+                FcdaReference = fcdaRef,
+                DaReference = daRef,
+                Fc = fc,
+                BType = count > 0 ? $"{bType}[{count}]" : bType,
+                EnumType = bType == "Enum" && count == 0 ? type : null,
+                ElementPath = path.ToArray(),
+                Dchg = trg.Dchg,
+                Qchg = trg.Qchg,
+                Dupd = trg.Dupd
+            });
+        }
+
+        private bool DoTypeHasFc(string doTypeId, string fc, int depth)
+        {
+            if (depth > 16 || !_doTypes.TryGetValue(doTypeId, out var children)) return false;
+            return children.Any(c => c.IsSdo
+                ? c.Type != null && DoTypeHasFc(c.Type, fc, depth + 1)
+                : c.Da?.Fc == fc);
+        }
+
+        private void ParseTemplates(XElement templates)
+        {
+            foreach (var t in Children(templates, "LNodeType"))
+            {
+                var dos = new Dictionary<string, string>();
+                foreach (var d in Children(t, "DO"))
+                    dos[Attr(d, "name")] = Attr(d, "type");
+                _lnTypeDos[Attr(t, "id")] = dos;
+            }
+
+            foreach (var t in Children(templates, "DOType"))
+            {
+                var list = new List<DoChild>();
+                foreach (var e in t.Elements())
+                {
+                    if (e.Name.LocalName == "SDO")
+                    {
+                        list.Add(new DoChild(Attr(e, "name"), true, Attr(e, "type"), null));
+                    }
+                    else if (e.Name.LocalName == "DA")
+                    {
+                        var da = new DaDef(
+                            Attr(e, "name"), Attr(e, "fc"), Attr(e, "bType"), NullIfEmpty(Attr(e, "type")),
+                            int.TryParse(Attr(e, "count"), out var c) ? c : 0,
+                            Bool(e, "dchg"), Bool(e, "qchg"), Bool(e, "dupd"));
+                        list.Add(new DoChild(da.Name, false, da.Type, da));
+                    }
+                }
+                _doTypes[Attr(t, "id")] = list;
+            }
+
+            foreach (var t in Children(templates, "DAType"))
+            {
+                _daTypes[Attr(t, "id")] = Children(t, "BDA")
+                    .Select(b => new BdaDef(Attr(b, "name"), Attr(b, "bType"), NullIfEmpty(Attr(b, "type")),
+                        int.TryParse(Attr(b, "count"), out var c) ? c : 0))
+                    .ToList();
+            }
+
+            foreach (var t in Children(templates, "EnumType"))
+            {
+                var map = new Dictionary<int, string>();
+                foreach (var v in Children(t, "EnumVal"))
+                {
+                    if (int.TryParse(Attr(v, "ord"), out var ord))
+                        map[ord] = v.Value.Trim();
+                }
+                _enumTypes[Attr(t, "id")] = map;
+            }
+        }
+
+        private static string LnName(string prefix, string lnClass, string inst) => $"{prefix}{lnClass}{inst}";
+
+        private static List<int> Append(List<int> path, int idx) => new(path) { idx };
+
+        private static XElement? Child(XElement e, string localName) =>
+            e.Elements().FirstOrDefault(x => x.Name.LocalName == localName);
+
+        private static IEnumerable<XElement> Children(XElement e, string localName) =>
+            e.Elements().Where(x => x.Name.LocalName == localName);
+
+        private static string Attr(XElement e, string name) => (string?)e.Attribute(name) ?? string.Empty;
+
+        private static bool Bool(XElement e, string name) =>
+            string.Equals((string?)e.Attribute(name), "true", StringComparison.OrdinalIgnoreCase);
+
+        private static string? NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
+    }
+}
