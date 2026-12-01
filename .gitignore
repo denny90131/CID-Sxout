@@ -31,6 +31,9 @@ appsettings.Development.json
 CLAUDE.local.md
 .claude/settings.local.json
 
+# 本機程式碼索引 (codegraph 產生的資料庫)
+.codegraph/
+
 # 作業系統
 .DS_Store
 Thumbs.db
