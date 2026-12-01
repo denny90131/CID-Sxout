@@ -3,7 +3,28 @@
     "deny": [
       "Read(./bin/**)",
       "Read(./obj/**)",
-      "Read(./**/*.zip)"
+      "Read(./out/**)",
+      "Read(./publish/**)",
+      "Read(./.vs/**)",
+      "Read(./TestResults/**)",
+      "Read(./coverage/**)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/*.pfx)",
+      "Read(./**/*secret*)",
+      "Read(./**/*credential*)",
+      "Read(./**/appsettings.*.json)",
+      "Read(./**/*.zip)",
+      "Read(./**/*.tar.gz)",
+      "Read(./**/*.exe)",
+      "Read(./**/*.dll)",
+      "Read(./**/*.pdb)",
+      "Read(./**/*.nupkg)",
+      "Read(./**/*.db)",
+      "Read(./**/*.sqlite)",
+      "Read(./**/*.sqlite3)"
     ]
   }
 }

@@ -1,13 +1,39 @@
 # 建置產物
 bin/
 obj/
+out/
+publish/
+coverage/
+TestResults/
+*.nupkg
 
 # IDE
 .vs/
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
 .idea/
 *.user
 *.suo
+*.rsuser
+
+# 機密與環境設定
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+appsettings.Production.json
+appsettings.Development.json
+
+# Claude Code 個人設定
+CLAUDE.local.md
+.claude/settings.local.json
+
+# 作業系統
+.DS_Store
+Thumbs.db
 
 # 其他
 *.log

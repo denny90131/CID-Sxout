@@ -1,0 +1,48 @@
+# 注意：Claude Code 官方未支援 .claudeignore，實際生效的排除規則在 .claude/settings.json 的 permissions.deny。
+# 本檔保留作為排除清單的說明，調整時請同步更新 .claude/settings.json。
+
+# 套件依賴與編譯產物
+bin/
+obj/
+out/
+publish/
+.vs/
+
+# 自動生成程式碼
+*.generated.*
+*.g.cs
+*.Designer.cs
+
+# 機密與環境設定
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*secret*
+*credential*
+appsettings.*.json
+
+# 測試覆蓋率、快取與 Log
+coverage/
+TestResults/
+.cache/
+*.log
+logs/
+
+# 大型二進位與資料
+*.zip
+*.tar.gz
+*.exe
+*.dll
+*.pdb
+*.nupkg
+*.db
+*.sqlite
+*.sqlite3
+*.mp4
+*.pdf
+
+# 版控目錄
+.git/
