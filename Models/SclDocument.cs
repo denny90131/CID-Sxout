@@ -435,7 +435,7 @@ namespace CidSxout.Models
                         if (da.Name == "ctlModel")
                         {
                             var val = Child(e, "Val")?.Value.Trim();
-                            if (int.TryParse(val, out var ctlModel))
+                            if (ParseCtlModel(val) is int ctlModel)
                                 _doTypeCtlModel[doTypeId] = ctlModel;
                         }
                     }
@@ -512,7 +512,7 @@ namespace CidSxout.Models
             {
                 var dai = Children(doi, "DAI").FirstOrDefault(d => Attr(d, "name") == "ctlModel");
                 var val = dai == null ? null : Child(dai, "Val")?.Value.Trim();
-                if (int.TryParse(val, out var ctlModel))
+                if (ParseCtlModel(val) is int ctlModel)
                     ctlModelByDo[Attr(doi, "name")] = ctlModel;
             }
 
@@ -523,12 +523,14 @@ namespace CidSxout.Models
                                children.Any(ch => !ch.IsSdo && ch.Da?.Fc == "CO" &&
                                                   ch.Name is "Oper" or "SBOw" or "SBO");
                 bool controllableCdc = cdc is "SPC" or "DPC" or "INC" or "APC" or "BSC" or "ISC";
-                if (!hasOper && !controllableCdc) continue;
+                if (!controllableCdc && !hasOper) continue;
 
                 int? ctlModel = ctlModelByDo.TryGetValue(doName, out var m)
                     ? m
                     : _doTypeCtlModel.TryGetValue(doTypeId, out var d) ? d : null;
                 if (ctlModel == 0) continue; // status-only 不可下控
+                // 無 Oper/SBO 結構且 ctlModel 未知（如 Mod）不是可下控點
+                if (!hasOper && ctlModel is not > 0) continue;
 
                 ControlPoints.Add(new ControlPointInfo(
                     iedName, ldInst, lnName, doName,
@@ -537,5 +539,24 @@ namespace CidSxout.Models
         }
 
         private static string? NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
+
+        /// <summary>
+        /// ctlModel 的 Val 可能是數字（0-4）或 Enum 文字
+        /// （如 sbo-with-enhanced-security，現場 CID 常見後者）。
+        /// </summary>
+        private static int? ParseCtlModel(string? val)
+        {
+            if (string.IsNullOrWhiteSpace(val)) return null;
+            if (int.TryParse(val.Trim(), out var n)) return n;
+            return val.Trim().ToLowerInvariant() switch
+            {
+                "status-only" => 0,
+                "direct-with-normal-security" => 1,
+                "sbo-with-normal-security" => 2,
+                "direct-with-enhanced-security" => 3,
+                "sbo-with-enhanced-security" => 4,
+                _ => null
+            };
+        }
     }
 }

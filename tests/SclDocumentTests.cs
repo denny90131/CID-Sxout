@@ -201,4 +201,31 @@ public class SclDocumentTests
         Assert.True(tap.IsAnalog);
         Assert.Equal(3, tap.CtlModel);
     }
+
+    [Fact]
+    public void ControlPoints_CtlModelEnumText()
+    {
+        // 現場 CID 的 ctlModel Val 常是 Enum 文字而非數字
+        string scl = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <SCL xmlns="http://www.iec.ch/61850/2006/SCL" version="2007" revision="A">
+              <IED name="IED1" manufacturer="ACME" type="RelayX">
+                <AccessPoint name="S1"><Server><LDevice inst="PROT">
+                  <LN0 lnClass="LLN0" lnType="LLN0Type" inst="">
+                    <DOI name="Mod"><DAI name="ctlModel"><Val>status-only</Val></DAI></DOI>
+                  </LN0>
+                  <LN prefix="" lnClass="XCBR" lnType="XCBRType" inst="1">
+                    <DOI name="Pos"><DAI name="ctlModel"><Val>sbo-with-enhanced-security</Val></DAI></DOI>
+                    <DOI name="BlkOpn"><DAI name="ctlModel"><Val>direct-with-normal-security</Val></DAI></DOI>
+                  </LN>
+                </LDevice></Server></AccessPoint>
+              </IED>
+              {Templates}
+            </SCL>
+            """;
+        var doc = Load(scl);
+        Assert.Equal(2, doc.ControlPoints.Count); // Mod status-only 不列入
+        Assert.Equal(4, doc.ControlPoints.Single(c => c.DoName == "Pos").CtlModel);
+        Assert.Equal(1, doc.ControlPoints.Single(c => c.DoName == "BlkOpn").CtlModel);
+    }
 }

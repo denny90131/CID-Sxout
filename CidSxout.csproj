@@ -28,6 +28,6 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Iec61850.Manager" Version="2.1.0" />
+    <PackageReference Include="Iec61850.Manager" Version="2.1.1" />
   </ItemGroup>
 </Project>
