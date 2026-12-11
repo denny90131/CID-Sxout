@@ -682,8 +682,9 @@ namespace CidSxout.ViewModels
 
                 CidFilePath = filePath;
                 CidReportSummary = scl.Ieds.Count > 1
-                    ? $"{scl.Reports.Count} 個 Report · 檔案內共 {scl.Ieds.Count} 個 IED"
-                    : $"{scl.Reports.Count} 個 Report";
+                    ? $"{scl.EditionDisplay} · {scl.Reports.Count} 個 Report · {scl.ControlPoints.Count} 個下控點位 · 檔案內共 {scl.Ieds.Count} 個 IED"
+                    : $"{scl.EditionDisplay} · {scl.Reports.Count} 個 Report · {scl.ControlPoints.Count} 個下控點位";
+                RefreshControlPoints(scl);
 
                 foreach (var rc in scl.Reports)
                 {
@@ -717,6 +718,7 @@ namespace CidSxout.ViewModels
                 Reports.Clear();
                 SelectedReport = null;
                 _scl = null;
+                RefreshControlPoints(null);
                 CidFilePath = string.Empty;
 
                 StatusMessage = $"CID 讀取失敗：{ex.Message}";

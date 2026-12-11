@@ -88,6 +88,44 @@ namespace CidSxout.Models
     /// </summary>
     public sealed record IedInfo(string Name, string Manufacturer, string Type, string? Ip);
 
+    /// <summary>SCL 檔案的 IEC 61850-6 edition。</summary>
+    public enum SclEdition
+    {
+        Unknown,
+        Edition1,
+        Edition2,
+        Edition21,
+        Edition22
+    }
+
+    /// <summary>
+    /// 可下控的 DO (FC=CO)：DO 數位輸出 (SPC/DPC) 或 AO 類比設定值 (APC/INC)。
+    /// CtlModel: 0=status-only、1=direct-with-normal-security、2=sbo-with-normal-security、
+    /// 3=direct-with-enhanced-security、4=sbo-with-enhanced-security；CID 未指定時為 null。
+    /// </summary>
+    public sealed record ControlPointInfo(
+        string IedName,
+        string LdInst,
+        string LnName,
+        string DoName,
+        string Reference,
+        string Cdc,
+        int? CtlModel)
+    {
+        public bool IsAnalog => Cdc is "APC" or "INC" or "ISC";
+        public bool RequiresSbo => CtlModel is 2 or 4;
+        public bool EnhancedSecurity => CtlModel is 3 or 4;
+        public string CtlModelName => CtlModel switch
+        {
+            0 => "status-only",
+            1 => "direct-with-normal-security",
+            2 => "sbo-with-normal-security",
+            3 => "direct-with-enhanced-security",
+            4 => "sbo-with-enhanced-security",
+            _ => "未指定"
+        };
+    }
+
     /// <summary>
     /// 離線解析 CID/SCD：ReportControl、DataSet 與 DataTypeTemplates，
     /// 不需連線即可展開出所有 DA 點位。
@@ -103,16 +141,33 @@ namespace CidSxout.Models
         private readonly Dictionary<string, List<BdaDef>> _daTypes = new();                  // DAType id -> BDA
         private readonly Dictionary<string, Dictionary<int, string>> _enumTypes = new();     // EnumType id -> ord -> 名稱
         private readonly Dictionary<string, string> _lnTypeByKey = new();                    // "IED|LD|LN" -> lnType
+        private readonly Dictionary<string, string> _doTypeCdc = new();                      // DOType id -> cdc
+        private readonly Dictionary<string, int> _doTypeCtlModel = new();                    // DOType id -> ctlModel 預設值
 
         public List<ReportControlInfo> Reports { get; } = new();
 
         public List<IedInfo> Ieds { get; } = new();
+
+        public List<ControlPointInfo> ControlPoints { get; } = new();
+
+        /// <summary>由 SCL 根元素 version/revision 判定的 edition。</summary>
+        public SclEdition Edition { get; private set; } = SclEdition.Unknown;
+
+        public string EditionDisplay => Edition switch
+        {
+            SclEdition.Edition1 => "ED1 (SCL 2003)",
+            SclEdition.Edition2 => "ED2 (SCL 2007A)",
+            SclEdition.Edition21 => "ED2.1 (SCL 2007B)",
+            SclEdition.Edition22 => "ED2.2 (SCL 2007C)",
+            _ => "未知 edition"
+        };
 
         public static SclDocument Load(string filePath) => new(XDocument.Load(filePath));
 
         private SclDocument(XDocument doc)
         {
             var root = doc.Root ?? throw new InvalidOperationException("SCL 檔案內容為空");
+            Edition = DetectEdition(root);
 
             var templates = Child(root, "DataTypeTemplates");
             if (templates != null) ParseTemplates(templates);
@@ -149,6 +204,8 @@ namespace CidSxout.Models
                     foreach (var ln in ld.Elements().Where(e => e.Name.LocalName is "LN0" or "LN"))
                     {
                         string lnName = LnName(Attr(ln, "prefix"), Attr(ln, "lnClass"), Attr(ln, "inst"));
+                        CollectControlPoints(iedName, ldInst, lnName, ln);
+
                         var dataSets = Children(ln, "DataSet").ToDictionary(d => Attr(d, "name"), d => d);
 
                         foreach (var rc in Children(ln, "ReportControl"))
@@ -159,7 +216,9 @@ namespace CidSxout.Models
                             string dsName = Attr(rc, "datSet");
                             var members = dataSets.TryGetValue(dsName, out var ds)
                                 ? Children(ds, "FCDA").Select(f => new FcdaInfo(
-                                    Attr(f, "ldInst"), Attr(f, "prefix"), Attr(f, "lnClass"),
+                                    // ED1 的 FCDA 常省略 ldInst，代表與 DataSet 所在的 LD 相同
+                                    string.IsNullOrEmpty(Attr(f, "ldInst")) ? ldInst : Attr(f, "ldInst"),
+                                    Attr(f, "prefix"), Attr(f, "lnClass"),
                                     Attr(f, "lnInst"), Attr(f, "doName"), Attr(f, "daName"), Attr(f, "fc"))).ToList()
                                 : new List<FcdaInfo>();
 
@@ -357,6 +416,8 @@ namespace CidSxout.Models
 
             foreach (var t in Children(templates, "DOType"))
             {
+                string doTypeId = Attr(t, "id");
+                _doTypeCdc[doTypeId] = Attr(t, "cdc");
                 var list = new List<DoChild>();
                 foreach (var e in t.Elements())
                 {
@@ -371,6 +432,12 @@ namespace CidSxout.Models
                             int.TryParse(Attr(e, "count"), out var c) ? c : 0,
                             Bool(e, "dchg"), Bool(e, "qchg"), Bool(e, "dupd"));
                         list.Add(new DoChild(da.Name, false, da.Type, da));
+                        if (da.Name == "ctlModel")
+                        {
+                            var val = Child(e, "Val")?.Value.Trim();
+                            if (ParseCtlModel(val) is int ctlModel)
+                                _doTypeCtlModel[doTypeId] = ctlModel;
+                        }
                     }
                 }
                 _doTypes[Attr(t, "id")] = list;
@@ -408,9 +475,88 @@ namespace CidSxout.Models
 
         private static string Attr(XElement e, string name) => (string?)e.Attribute(name) ?? string.Empty;
 
-        private static bool Bool(XElement e, string name) =>
-            string.Equals((string?)e.Attribute(name), "true", StringComparison.OrdinalIgnoreCase);
+        private static bool Bool(XElement e, string name)
+        {
+            string? v = (string?)e.Attribute(name);
+            return string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) || v == "1";
+        }
+
+        private static SclEdition DetectEdition(XElement root)
+        {
+            string version = Attr(root, "version");
+            string revision = Attr(root, "revision");
+            // ED1: 無 version 屬性 (預設 2003)；ED2: 2007 revision A；
+            // ED2.1: 2007 revision B；ED2.2: 2007 revision C
+            if (string.IsNullOrEmpty(version) || version == "2003")
+                return SclEdition.Edition1;
+            if (version == "2007")
+            {
+                return revision switch
+                {
+                    "B" => SclEdition.Edition21,
+                    "C" => SclEdition.Edition22,
+                    _ => SclEdition.Edition2
+                };
+            }
+            return SclEdition.Unknown;
+        }
+
+        private void CollectControlPoints(string iedName, string ldInst, string lnName, XElement ln)
+        {
+            if (!_lnTypeByKey.TryGetValue($"{iedName}|{ldInst}|{lnName}", out var lnType)) return;
+            if (!_lnTypeDos.TryGetValue(lnType, out var dos)) return;
+
+            // DOI/DAI 中實例化的 ctlModel 優先於 DOType 預設值
+            var ctlModelByDo = new Dictionary<string, int>();
+            foreach (var doi in Children(ln, "DOI"))
+            {
+                var dai = Children(doi, "DAI").FirstOrDefault(d => Attr(d, "name") == "ctlModel");
+                var val = dai == null ? null : Child(dai, "Val")?.Value.Trim();
+                if (ParseCtlModel(val) is int ctlModel)
+                    ctlModelByDo[Attr(doi, "name")] = ctlModel;
+            }
+
+            foreach (var (doName, doTypeId) in dos)
+            {
+                string cdc = _doTypeCdc.TryGetValue(doTypeId, out var c) ? c : string.Empty;
+                bool hasOper = _doTypes.TryGetValue(doTypeId, out var children) &&
+                               children.Any(ch => !ch.IsSdo && ch.Da?.Fc == "CO" &&
+                                                  ch.Name is "Oper" or "SBOw" or "SBO");
+                bool controllableCdc = cdc is "SPC" or "DPC" or "INC" or "APC" or "BSC" or "ISC";
+                if (!controllableCdc && !hasOper) continue;
+
+                int? ctlModel = ctlModelByDo.TryGetValue(doName, out var m)
+                    ? m
+                    : _doTypeCtlModel.TryGetValue(doTypeId, out var d) ? d : null;
+                if (ctlModel == 0) continue; // status-only 不可下控
+                // 無 Oper/SBO 結構且 ctlModel 未知（如 Mod）不是可下控點
+                if (!hasOper && ctlModel is not > 0) continue;
+
+                ControlPoints.Add(new ControlPointInfo(
+                    iedName, ldInst, lnName, doName,
+                    $"{iedName}{ldInst}/{lnName}.{doName}", cdc, ctlModel));
+            }
+        }
 
         private static string? NullIfEmpty(string s) => string.IsNullOrEmpty(s) ? null : s;
+
+        /// <summary>
+        /// ctlModel 的 Val 可能是數字（0-4）或 Enum 文字
+        /// （如 sbo-with-enhanced-security，現場 CID 常見後者）。
+        /// </summary>
+        private static int? ParseCtlModel(string? val)
+        {
+            if (string.IsNullOrWhiteSpace(val)) return null;
+            if (int.TryParse(val.Trim(), out var n)) return n;
+            return val.Trim().ToLowerInvariant() switch
+            {
+                "status-only" => 0,
+                "direct-with-normal-security" => 1,
+                "sbo-with-normal-security" => 2,
+                "direct-with-enhanced-security" => 3,
+                "sbo-with-enhanced-security" => 4,
+                _ => null
+            };
+        }
     }
 }

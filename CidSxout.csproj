@@ -14,8 +14,8 @@
     <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />
     <!-- 圖示產生工具與安裝檔指令碼不屬於主程式 -->
-    <Compile Remove="branding\**;installer\**;artifacts\**" />
-    <None Remove="branding\**;installer\**;artifacts\**" />
+    <Compile Remove="branding\**;installer\**;artifacts\**;tests\**" />
+    <None Remove="branding\**;installer\**;artifacts\**;tests\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,6 +28,6 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Iec61850.Manager" Version="2.0.0" />
+    <PackageReference Include="Iec61850.Manager" Version="2.1.1" />
   </ItemGroup>
 </Project>
