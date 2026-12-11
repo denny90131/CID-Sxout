@@ -5,7 +5,7 @@
 <h1 align="center">CID Sxout</h1>
 
 <p align="center">
-  IEC 61850 變電站即時監測桌面程式：載入 CID 就能離線看到所有 Report 點位，連上 IED 後即時更新數值。
+  IEC 61850 變電站即時監測桌面程式：載入 CID 就能離線看到所有 Report 點位，連上 IED 後即時更新數值，並可做 DO/AO 下控。
 </p>
 
 <p align="center">
@@ -66,9 +66,11 @@ tar -xzf CID-Sxout-<版本>-linux-x64.tar.gz
 
 ## 使用方式
 
-1. **載入 CID**：把 CID / SCD 檔拖進視窗，或點選檔案。程式會離線展開每個 Report DataSet 的所有 DA 點位，並顯示 Trigger Options。
+1. **載入 CID**：把 CID / SCD 檔拖進視窗，或點選檔案。支援 ED1 / ED2 / ED2.1，載入後會顯示 edition、Report 數與可下控點位數。程式會離線展開每個 Report DataSet 的所有 DA 點位，並顯示 Trigger Options。
+   也可以先在步驟 3 輸入設備 IP，按「從設備下載 CID」，透過 MMS 檔案服務下載設備上的 CID 並自動載入（找不到設定檔時會列出設備檔案清單供手動選擇）。
 2. **選擇 Report**：選要訂閱的 Report 與包號。可用 DA Reference 關鍵字、DA 快速篩選與關鍵字標籤縮小點位範圍。
 3. **連線 IED**：輸入 IP 後連線（CID 中設定的 IP 可一鍵套用）。連線最多等 20 秒，過程中可以取消；連上後各點位卡片會隨 Report 即時更新。
+4. **DO / AO 下控**：在下控面板選擇點位（DO 選 ON/OFF、AO 輸入數值，可勾 interlock / synchro / Test），按「下控」後會先顯示確認面板（點位、ctlModel、目標值、設備 IP），確認後才送出。依 CID 的 ctlModel 自動走 direct / SBO、normal / enhanced security。
 
 篩選規則：輸入框以空白分隔多個關鍵字時需全部符合，支援 `*`、`?` 萬用字元；關鍵字標籤之間為「或」。標籤儲存在 `%AppData%\CidSxout\keywords.json`（Linux 為 `~/.config/CidSxout/keywords.json`）。
 
@@ -92,7 +94,7 @@ dotnet run     # 執行
 |---|---|
 | .NET / C# | `net10.0` |
 | UI | Avalonia 12.1.2（Fluent Theme）+ CommunityToolkit.Mvvm 8.4.2 |
-| IEC 61850 通訊 | `Iec61850.Manager` 2.0.0（`iec61850dotnet` 1.6.2，libiec61850 的 .NET 包裝） |
+| IEC 61850 通訊 | `Iec61850.Manager` 2.1.0（`iec61850dotnet` 1.6.2，libiec61850 的 .NET 包裝） |
 
 目錄架構與開發規範見 [CLAUDE.md](CLAUDE.md)。
 

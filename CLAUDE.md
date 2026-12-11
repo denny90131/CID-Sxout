@@ -4,11 +4,11 @@ CID Sxout（程式碼 namespace／組件名稱為 `CidSxout`）：IEC 61850 變�
 
 ## 技術棧與指令
 - 框架：.NET 10 (`net10.0`) / C#（`Nullable` 啟用）/ Avalonia 12.1.2（Fluent Theme）/ CommunityToolkit.Mvvm 8.4.2
-- 通訊：`Iec61850.Manager` 2.0.0（相依 `iec61850dotnet` 1.6.2，即 libiec61850 的 .NET 包裝）
+- 通訊：`Iec61850.Manager` 2.1.0（Report 訂閱 + DO/AO 下控 + MMS 檔案下載）（相依 `iec61850dotnet` 1.6.2，即 libiec61850 的 .NET 包裝）
 - 套件管理：使用 `dotnet` CLI / NuGet（`dotnet add package`），不手動複製 DLL 到專案內
 - 建置：`dotnet build`（修改後必須 0 錯誤，且不得新增 nullable 警告）
 - 執行：`dotnet run`
-- 測試：目前沒有測試專案；新增邏輯（特別是 `Models/` 的 SCL 解析）時，優先建立 xUnit/MSTest 測試專案並以實際 CID 驗證
+- 測試：`tests/` 有 xUnit 測試專案（只測 Models 邏輯，用合成 ED1/ED2/ED2.1 CID，不拉 Avalonia 與 Iec61850.Manager）；`dotnet test tests/CidSxout.Tests.csproj`
 - 檢查：提交前必跑 `dotnet build`；若之後加入測試專案，則一併跑 `dotnet test`
 
 ## 目錄與架構
@@ -18,6 +18,8 @@ CID Sxout（程式碼 namespace／組件名稱為 `CidSxout`）：IEC 61850 變�
 - `Assets/`：圖示等靜態資源
 - `ViewLocator.cs`、`App.axaml`、`Program.cs`：Avalonia 範本產生的啟動程式碼
 - 所有 IEC 61850 連線呼叫統一經過 `Iec61850ReportManager`，禁止在 View 直接操作 MMS 連線
+- 下控邏輯在 `ViewModels/MainViewModel.Control.cs`；下控前必須有確認步驟（IsConfirmingControl），不可繞過
+- SCL edition 判定與可下控點位盤點在 `Models/SclDocument.cs`（SclEdition / ControlPointInfo）
 
 ## 專案專屬注意事項
 - Report 回呼在 libiec61850 的執行緒上執行；`MmsValue` 只在回呼期間有效，必須在回呼內轉成字串，再用 `Dispatcher.UIThread.Post` 更新 UI

@@ -1,6 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
      xmlns:vm="using:CidSxout.ViewModels"
+     xmlns:models="using:CidSxout.Models"
+     xmlns:pkg="using:Iec61850ReportManager"
      x:Class="CidSxout.Views.MainWindow"
      x:DataType="vm:MainViewModel"
      Title="CID Sxout"
@@ -381,7 +383,7 @@
      主畫面
      版面由上到下：標題列 → 三個步驟卡片 (CID → Report → 連線) → 篩選 → 點位卡片
      ========================================================= -->
-<Grid RowDefinitions="Auto,Auto,Auto,*"
+<Grid RowDefinitions="Auto,Auto,Auto,Auto,*"
       Margin="28,24,28,20">
 
 
@@ -529,9 +531,20 @@
                             <Button Content="選擇檔案…"
                                     Classes="Accent"
                                     Click="BrowseCid_Click"/>
+
+                            <Button Content="從設備下載 CID"
+                                    Command="{Binding DownloadCidCommand}"
+                                    IsEnabled="{Binding !IsDownloadingCid}"
+                                    ToolTip.Tip="用步驟 3 的 IP 透過 MMS 檔案服務下載設備上的 CID 並自動載入"/>
                         </StackPanel>
 
-                        <TextBlock Text="支援 .cid、.scd、.xml"
+                        <TextBlock Text="{Binding DownloadCidMessage}"
+                                   FontSize="11"
+                                   Foreground="#F5B942"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap"/>
+
+                        <TextBlock Text="支援 .cid、.scd、.xml（ED1 / ED2 / ED2.1）"
                                    FontSize="10"
                                    Foreground="#647783"
                                    HorizontalAlignment="Center"/>
@@ -569,6 +582,11 @@
                         <Button Content="開啟資料夾"
                                 Command="{Binding OpenCidFolderCommand}"
                                 ToolTip.Tip="在檔案總管中顯示此 CID"/>
+
+                        <Button Content="從設備下載"
+                                Command="{Binding DownloadCidCommand}"
+                                IsEnabled="{Binding !IsDownloadingCid}"
+                                ToolTip.Tip="用步驟 3 的 IP 從設備下載 CID 並自動載入"/>
                     </StackPanel>
 
                     <TextBlock Grid.Row="1"
@@ -820,10 +838,106 @@
     </Grid>
 
 
+
+    <!-- =====================================================
+         DO/AO 下控 + 設備檔案清單（找不到 CID 時手動選擇）
+         ===================================================== -->
+    <Border Grid.Row="2"
+            Classes="Panel"
+            Padding="18,14"
+            Margin="0,0,0,16"
+            IsVisible="{Binding HasCid}">
+
+        <StackPanel Spacing="10">
+
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Classes="StepTitle" Text="DO / AO 下控" VerticalAlignment="Center"/>
+                <TextBlock Text="依 CID ctlModel 自動走 direct / SBO、normal / enhanced security"
+                           FontSize="11" Foreground="#647783" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <ComboBox ItemsSource="{Binding ControlPoints}"
+                          SelectedItem="{Binding SelectedControlPoint}"
+                          Width="460"
+                          PlaceholderText="無可下控點位">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:ControlPointInfo">
+                            <TextBlock>
+                                <Run Text="{Binding Reference}" FontWeight="SemiBold"/>
+                                <Run Text="{Binding Cdc}" FontSize="10" Foreground="#718593"/>
+                                <Run Text="{Binding CtlModelName}" FontSize="10" Foreground="#F5B942"/>
+                            </TextBlock>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+
+                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsDigitalControl}">
+                    <ToggleButton Content="ON / CLOSE" IsChecked="{Binding ControlTargetOn}"/>
+                    <ToggleButton Content="OFF / OPEN" IsChecked="{Binding !ControlTargetOn}"/>
+                </StackPanel>
+
+                <TextBox Text="{Binding ControlAnalogValue}"
+                         Width="140"
+                         IsVisible="{Binding IsAnalogControl}"
+                         PlaceholderText="AO 目標值"/>
+
+                <CheckBox Content="interlock" IsChecked="{Binding ControlInterlockCheck}"/>
+                <CheckBox Content="synchro" IsChecked="{Binding ControlSynchroCheck}"/>
+                <CheckBox Content="Test" IsChecked="{Binding ControlTestMode}"/>
+
+                <Button Content="下控"
+                        Classes="Accent"
+                        Command="{Binding RequestControlCommand}"
+                        IsEnabled="{Binding !IsControlling}"/>
+            </StackPanel>
+
+            <!-- 下控確認（實際設備操作，必須確認） -->
+            <Border Background="#2A1C21" CornerRadius="8" Padding="14,10"
+                    IsVisible="{Binding IsConfirmingControl}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{Binding ControlConfirmText}"
+                               FontSize="12" Foreground="#F2F7FA" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="確認下控" Classes="Accent"
+                                Command="{Binding ConfirmControlCommand}"/>
+                        <Button Content="取消" Command="{Binding CancelControlConfirmCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding ControlResultMessage}"
+                       FontSize="12" Foreground="#A5B7C1" TextWrapping="Wrap"/>
+
+            <!-- 設備上找不到 CID 時：檔案清單手動選擇 -->
+            <StackPanel Spacing="8" IsVisible="{Binding HasDeviceFiles}">
+                <TextBlock Text="{Binding DownloadCidMessage}"
+                           FontSize="12" Foreground="#F5B942" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ComboBox ItemsSource="{Binding DeviceFiles}"
+                              SelectedItem="{Binding SelectedDeviceFile}"
+                              Width="460">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="pkg:IedFileEntry">
+                                <TextBlock>
+                                    <Run Text="{Binding Name}" FontWeight="SemiBold"/>
+                                    <Run Text="{Binding Size}" FontSize="10" Foreground="#718593"/>
+                                </TextBlock>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Content="下載並載入所選檔案"
+                            Command="{Binding DownloadSelectedDeviceFileCommand}"
+                            IsEnabled="{Binding !IsDownloadingCid}"/>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+
     <!-- =====================================================
          篩選
          ===================================================== -->
-    <Border Grid.Row="2"
+    <Border Grid.Row="3"
             Classes="Panel"
             Padding="18,14"
             Margin="0,0,0,16"
@@ -962,7 +1076,7 @@
 
 
     <!-- 尚未載入 CID 的空白提示 -->
-    <StackPanel Grid.Row="3"
+    <StackPanel Grid.Row="4"
                 IsVisible="{Binding !HasCid}"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
@@ -984,7 +1098,7 @@
     <!-- =====================================================
          動態即時數據卡片
          ===================================================== -->
-    <ScrollViewer Grid.Row="3"
+    <ScrollViewer Grid.Row="4"
                   IsVisible="{Binding HasCid}">
 
         <ItemsControl ItemsSource="{Binding Channels}">
