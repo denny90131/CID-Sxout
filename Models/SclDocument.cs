@@ -126,6 +126,22 @@ namespace CidSxout.Models
             4 => "sbo-with-enhanced-security",
             _ => "未指定"
         };
+
+        /// <summary>LN.DO，例如 XCBR1.Pos（清單標題用）。</summary>
+        public string ObjectPath => $"{LnName}.{DoName}";
+
+        /// <summary>LD 的 MMS domain 名稱（Reference 中 / 之前）。</summary>
+        public string LdDomain => Reference[..Math.Max(0, Reference.IndexOf('/'))];
+
+        /// <summary>下控流程簡稱：直接 / SBO，加強安全時附註。</summary>
+        public string ModeShort => CtlModel switch
+        {
+            1 => "直接",
+            2 => "SBO",
+            3 => "直接 · 加強",
+            4 => "SBO · 加強",
+            _ => "ctlModel 未指定"
+        };
     }
 
     /// <summary>

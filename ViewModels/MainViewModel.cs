@@ -118,6 +118,45 @@ namespace CidSxout.ViewModels
         [ObservableProperty]
         private string _filterSummary = string.Empty;
 
+        // 目前生效的篩選條件數 (關鍵字輸入框、DA 快速篩選、關鍵字標籤)；篩選面板收合時仍提示有篩選
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasActiveFilter))]
+        private int _activeFilterCount;
+
+        public bool HasActiveFilter => ActiveFilterCount > 0;
+
+        // 篩選後沒有任何點位：顯示空結果提示
+        [ObservableProperty] private bool _noVisibleChannels = true;
+
+        // 篩選面板 (DA 快速篩選、關鍵字標籤) 是否展開
+        [ObservableProperty] private bool _isFilterPanelOpen = true;
+
+        // 點位顯示方式：false = 卡片、true = 清單
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsCardView))]
+        private bool _isListView;
+
+        public bool IsCardView => !IsListView;
+
+        // 樹狀導覽 (全部 → LD → LN → DO)；選取節點即篩選點位
+        public ObservableCollection<PointTreeNode> PointTree { get; } = new();
+
+        [ObservableProperty] private PointTreeNode? _selectedTreeNode;
+
+        partial void OnSelectedTreeNodeChanged(PointTreeNode? value) => ApplyFilter();
+
+        // 左側樹狀導覽是否展開
+        [ObservableProperty] private bool _isTreeOpen = true;
+
+        [RelayCommand]
+        private void ShowCardView() => IsListView = false;
+
+        [RelayCommand]
+        private void ShowListView() => IsListView = true;
+
+        [RelayCommand]
+        private void DismissConnectError() => ConnectError = string.Empty;
+
         // 使用者自訂的關鍵字標籤 (會儲存到本機)；多選時任一符合即顯示，全部未選 = 不限制
         public ObservableCollection<KeywordFilterOption> KeywordFilters { get; } = new();
 
@@ -329,9 +368,9 @@ namespace CidSxout.ViewModels
             _allChannels.RemoveAll(c => c.Point == null);
             foreach (var ch in _allChannels)
             {
-                ch.DisplayValue = "-";
-                ch.LastUpdateTime = "-";
+                ch.ClearValue();
             }
+            _freshChannels.Clear();
             ApplyFilter();
         }
 
@@ -385,6 +424,7 @@ namespace CidSxout.ViewModels
             try
             {
                 SearchFilter = string.Empty;
+                SelectedTreeNode = PointTree.FirstOrDefault();
                 foreach (var f in DaFilters) f.IsSelected = false;
                 foreach (var k in KeywordFilters) k.IsSelected = false;
             }
@@ -533,10 +573,11 @@ namespace CidSxout.ViewModels
                 // 已斷線、逾時或改連其他設備：舊連線遲到的 Report 不更新畫面
                 if (generation != _connectionGeneration) return;
 
+                long freshUntil = DateTime.UtcNow.Ticks + FreshHighlightDuration.Ticks;
                 foreach (var (channel, value, time) in matched)
                 {
-                    channel.DisplayValue = value;
-                    channel.LastUpdateTime = time;
+                    if (channel.Update(value, time, freshUntil))
+                        TrackFresh(channel);
                 }
 
                 // CID 中找不到的成員：維持原本行為，動態新增點位
@@ -547,8 +588,8 @@ namespace CidSxout.ViewModels
 
                     if (existingChannel != null)
                     {
-                        existingChannel.DisplayValue = kvp.Value.Value;
-                        existingChannel.LastUpdateTime = kvp.Value.Time;
+                        if (existingChannel.Update(kvp.Value.Value, kvp.Value.Time, freshUntil))
+                            TrackFresh(existingChannel);
                     }
                     else
                     {
@@ -580,10 +621,13 @@ namespace CidSxout.ViewModels
                 .Where(m => m.Count > 0)
                 .ToList();
 
+            var treeNode = SelectedTreeNode;
+
             var filtered = _allChannels.Where(c =>
             {
                 string tag = c.TagName ?? string.Empty;
-                return (selectedPaths.Count == 0 || selectedPaths.Contains(c.DaPath)) &&
+                return (treeNode == null || treeNode.Matches(tag)) &&
+                       (selectedPaths.Count == 0 || selectedPaths.Contains(c.DaPath)) &&
                        (keywordTags.Count == 0 || keywordTags.Any(tagMatchers => tagMatchers.All(m => m(tag)))) &&
                        matchers.All(m => m(tag));
             });
@@ -598,6 +642,40 @@ namespace CidSxout.ViewModels
             FilterSummary = _allChannels.Count == 0
                 ? string.Empty
                 : $"顯示 {Channels.Count} / {_allChannels.Count} 個點位";
+
+            NoVisibleChannels = Channels.Count == 0;
+            ActiveFilterCount = (matchers.Count > 0 ? 1 : 0) + selectedPaths.Count + keywordTags.Count +
+                                (treeNode?.Prefix != null ? 1 : 0);
+        }
+
+        // ===== 數值變化高亮 =====
+
+        private static readonly TimeSpan FreshHighlightDuration = TimeSpan.FromSeconds(1.5);
+
+        private readonly HashSet<ChannelViewModel> _freshChannels = new();
+        private DispatcherTimer? _freshTimer;
+
+        private void TrackFresh(ChannelViewModel channel)
+        {
+            _freshChannels.Add(channel);
+            if (_freshTimer == null)
+            {
+                _freshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                _freshTimer.Tick += (_, _) => ExpireFresh();
+            }
+            if (!_freshTimer.IsEnabled) _freshTimer.Start();
+        }
+
+        private void ExpireFresh()
+        {
+            long now = DateTime.UtcNow.Ticks;
+            _freshChannels.RemoveWhere(ch =>
+            {
+                if (ch.FreshUntilTicks > now) return false;
+                ch.ClearFresh();
+                return true;
+            });
+            if (_freshChannels.Count == 0) _freshTimer?.Stop();
         }
 
         /// <summary>
@@ -627,6 +705,26 @@ namespace CidSxout.ViewModels
             }
 
             return result;
+        }
+
+        private void BuildPointTree()
+        {
+            _suppressFilter = true;
+            try
+            {
+                PointTree.Clear();
+                SelectedTreeNode = null;
+                if (_allChannels.Count > 0)
+                {
+                    var root = PointTreeNode.Build(_allChannels);
+                    PointTree.Add(root);
+                    SelectedTreeNode = root;
+                }
+            }
+            finally
+            {
+                _suppressFilter = false;
+            }
         }
 
         private void BuildDaFilters()
@@ -763,6 +861,7 @@ namespace CidSxout.ViewModels
         private void BuildChannels(ReportInfo? report)
         {
             _allChannels.Clear();
+            _freshChannels.Clear();
             var lookup = new Dictionary<string, List<ChannelViewModel>>();
 
             if (_scl != null && report?.Control != null)
@@ -784,7 +883,9 @@ namespace CidSxout.ViewModels
                 ? string.Empty
                 : $"DataSet {report.Dataset} · {_allChannels.Count} 個 DA 點位";
             BuildDaFilters();
+            BuildPointTree();
             ApplyFilter();
+            UpdateControlStatusChannel();
         }
 
         private void UpdateReportPackets(ReportInfo? report)
