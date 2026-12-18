@@ -80,6 +80,32 @@ tar -xzf CID-Sxout-<版本>-linux-x64.tar.gz
 
 篩選規則：輸入框以空白分隔多個關鍵字時需全部符合，支援 `*`、`?` 萬用字元；關鍵字標籤之間為「或」。標籤儲存在 `%AppData%\CidSxout\keywords.json`（Linux 為 `~/.config/CidSxout/keywords.json`）。
 
+### 下控失敗時
+
+下控結果會顯示失敗的階段（Select / Operate / CommandTermination）與設備回報的 `LastApplError`。設備端找不到控制物件時，會再附上診斷：
+
+- 設備上是否有該 LD；沒有時列出設備實際的 LD 名稱（多半是 CID 與設備不一致，可改用「從設備下載 CID」）
+- `ctlModel`（FC=CF）能否讀取
+- CO 底下是否有 `Oper`，以及 `Oper` 是否缺少 `ctlVal` / `T`
+
+常見的拒絕原因（`addCause`）：`Blocked-by-interlocking`（聯鎖不允許）、`Blocked-by-synchrocheck`（同步條件不成立）、`Blocked-by-Mode`（設備模式與 Test 旗標不符，正常運轉時不要勾 Test）。
+
+## 更新紀錄
+
+### v1.2.0
+
+- **DO / AO 下控**：依 CID 的 ctlModel 自動走 direct / SBO、normal / enhanced security，下控前必須確認
+- **從設備下載 CID**：透過 MMS 檔案服務下載設備上的 CID 並自動載入
+- **支援 ED1 / ED2 / ED2.1**，以及 Ed2 LDevice 的 `ldName`（functional naming）
+- **下控失敗診斷**：找不到控制物件時說明原因（LD、ctlModel、Oper 結構）
+- **介面改版**：一列式設定列、LD → LN → DO 樹狀導覽、卡片 / 清單檢視、數值變化高亮、右側下控面板與確認視窗、下控紀錄
+- 可把 CID 拖到程式圖示上直接開啟
+
+### v1.1.0
+
+- CID 離線展開 Report 點位、DA / 關鍵字篩選、非同步連線與逾時取消
+- 多平台安裝檔（Windows x64 / ARM64、Linux x64 / ARM64）
+
 ## 開發
 
 需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。
