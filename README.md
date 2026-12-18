@@ -66,13 +66,45 @@ tar -xzf CID-Sxout-<版本>-linux-x64.tar.gz
 
 ## 使用方式
 
-1. **載入 CID**：把 CID / SCD 檔拖進視窗，或點選檔案。支援 ED1 / ED2 / ED2.1，載入後會顯示 edition、Report 數與可下控點位數。程式會離線展開每個 Report DataSet 的所有 DA 點位，並顯示 Trigger Options。
-   也可以先在步驟 3 輸入設備 IP，按「從設備下載 CID」，透過 MMS 檔案服務下載設備上的 CID 並自動載入（找不到設定檔時會列出設備檔案清單供手動選擇）。
-2. **選擇 Report**：選要訂閱的 Report 與包號。可用 DA Reference 關鍵字、DA 快速篩選與關鍵字標籤縮小點位範圍。
-3. **連線 IED**：輸入 IP 後連線（CID 中設定的 IP 可一鍵套用）。連線最多等 20 秒，過程中可以取消；連上後各點位卡片會隨 Report 即時更新。
-4. **DO / AO 下控**：在下控面板選擇點位（DO 選 ON/OFF、AO 輸入數值，可勾 interlock / synchro / Test），按「下控」後會先顯示確認面板（點位、ctlModel、目標值、設備 IP），確認後才送出。依 CID 的 ctlModel 自動走 direct / SBO、normal / enhanced security。
+畫面上方是一列設定：① CID 檔案 ｜ ② Report ｜ ③ 連線 IED；下方左側是點位導覽，中間是點位，右側是下控面板。
+
+1. **載入 CID**：把 CID / SCD 檔拖進視窗、點「選擇 CID 檔案」，或把檔案拖到程式圖示上開啟。支援 ED1 / ED2 / ED2.1，載入後會顯示 edition、Report 數與可下控點位數。程式會離線展開每個 Report DataSet 的所有 DA 點位，並顯示 Trigger Options。
+   也可以輸入設備 IP 後按「從設備下載 CID」，透過 MMS 檔案服務下載設備上的 CID 並自動載入（找不到設定檔時會列出設備檔案清單供手動選擇）。
+2. **選擇 Report**：選要訂閱的 Report 與包號。
+3. **連線 IED**：輸入 IP 後連線（CID 中設定的 IP 可一鍵套用）。連線最多等 20 秒，過程中可以取消；連上後點位會隨 Report 即時更新，數值有變化的點位會短暫亮起。
+4. **找點位**：
+   - 左側「點位導覽」依 LD → LN → DO 分層，點選節點只顯示其下的點位
+   - 搜尋框、DA 快速篩選與關鍵字標籤可以再縮小範圍；「篩選」按鈕上的數字是目前生效的篩選條件數
+   - 點位多時可切換成「清單」檢視
+5. **DO / AO 下控**：在右側下控面板搜尋並選擇點位，面板會顯示該點位在目前 Report 中的狀態值。DO 選「分 OFF / OPEN」或「合 ON / CLOSE」，AO 輸入目標值；interlock-check、synchro-check、Test 在「進階選項」中（各選項附有說明）。按「下控…」後會跳出確認視窗（點位、動作、ctlModel、Check / Test、設備 IP），確認後才送出，按 Esc 取消。依 CID 的 ctlModel 自動走 direct / SBO、normal / enhanced security；結果與失敗診斷可以選取複製，並記錄在「下控紀錄」。
 
 篩選規則：輸入框以空白分隔多個關鍵字時需全部符合，支援 `*`、`?` 萬用字元；關鍵字標籤之間為「或」。標籤儲存在 `%AppData%\CidSxout\keywords.json`（Linux 為 `~/.config/CidSxout/keywords.json`）。
+
+### 下控失敗時
+
+下控結果會顯示失敗的階段（Select / Operate / CommandTermination）與設備回報的 `LastApplError`。設備端找不到控制物件時，會再附上診斷：
+
+- 設備上是否有該 LD；沒有時列出設備實際的 LD 名稱（多半是 CID 與設備不一致，可改用「從設備下載 CID」）
+- `ctlModel`（FC=CF）能否讀取
+- CO 底下是否有 `Oper`，以及 `Oper` 是否缺少 `ctlVal` / `T`
+
+常見的拒絕原因（`addCause`）：`Blocked-by-interlocking`（聯鎖不允許）、`Blocked-by-synchrocheck`（同步條件不成立）、`Blocked-by-Mode`（設備模式與 Test 旗標不符，正常運轉時不要勾 Test）。
+
+## 更新紀錄
+
+### v1.2.0
+
+- **DO / AO 下控**：依 CID 的 ctlModel 自動走 direct / SBO、normal / enhanced security，下控前必須確認
+- **從設備下載 CID**：透過 MMS 檔案服務下載設備上的 CID 並自動載入
+- **支援 ED1 / ED2 / ED2.1**，以及 Ed2 LDevice 的 `ldName`（functional naming）
+- **下控失敗診斷**：找不到控制物件時說明原因（LD、ctlModel、Oper 結構）
+- **介面改版**：一列式設定列、LD → LN → DO 樹狀導覽、卡片 / 清單檢視、數值變化高亮、右側下控面板與確認視窗、下控紀錄
+- 可把 CID 拖到程式圖示上直接開啟
+
+### v1.1.0
+
+- CID 離線展開 Report 點位、DA / 關鍵字篩選、非同步連線與逾時取消
+- 多平台安裝檔（Windows x64 / ARM64、Linux x64 / ARM64）
 
 ## 開發
 
