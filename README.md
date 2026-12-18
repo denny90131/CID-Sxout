@@ -94,7 +94,7 @@ dotnet run     # 執行
 |---|---|
 | .NET / C# | `net10.0` |
 | UI | Avalonia 12.1.2（Fluent Theme）+ CommunityToolkit.Mvvm 8.4.2 |
-| IEC 61850 通訊 | `Iec61850.Manager` 2.1.0（`iec61850dotnet` 1.6.2，libiec61850 的 .NET 包裝） |
+| IEC 61850 通訊 | `Iec61850.Manager` 2.1.2（`iec61850dotnet` 1.6.2，libiec61850 的 .NET 包裝） |
 
 目錄架構與開發規範見 [CLAUDE.md](CLAUDE.md)。
 
