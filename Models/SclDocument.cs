@@ -73,6 +73,8 @@ namespace CidSxout.Models
     {
         public required string IedName { get; init; }
         public required string LdInst { get; init; }
+        /// <summary>MMS domain 名稱：LDevice 有 ldName 時用 ldName，否則為 IED name + inst。</summary>
+        public required string LdDomain { get; init; }
         public required string LnName { get; init; }
         public required string Name { get; init; }
         public required string RptId { get; init; }
@@ -143,6 +145,7 @@ namespace CidSxout.Models
         private readonly Dictionary<string, string> _lnTypeByKey = new();                    // "IED|LD|LN" -> lnType
         private readonly Dictionary<string, string> _doTypeCdc = new();                      // DOType id -> cdc
         private readonly Dictionary<string, int> _doTypeCtlModel = new();                    // DOType id -> ctlModel 預設值
+        private readonly Dictionary<string, string> _ldDomainByKey = new();                  // "IED|LD" -> MMS domain 名稱
 
         public List<ReportControlInfo> Reports { get; } = new();
 
@@ -191,6 +194,9 @@ namespace CidSxout.Models
                 foreach (var ld in ied.Descendants().Where(e => e.Name.LocalName == "LDevice"))
                 {
                     string ldInst = Attr(ld, "inst");
+                    // Ed2 起 LDevice 可用 ldName 指定 functional naming，此時 MMS domain 即為 ldName
+                    string ldName = Attr(ld, "ldName").Trim();
+                    _ldDomainByKey[$"{iedName}|{ldInst}"] = ldName.Length > 0 ? ldName : iedName + ldInst;
                     foreach (var ln in ld.Elements().Where(e => e.Name.LocalName is "LN0" or "LN"))
                     {
                         string lnName = LnName(Attr(ln, "prefix"), Attr(ln, "lnClass"), Attr(ln, "inst"));
@@ -233,6 +239,7 @@ namespace CidSxout.Models
                             {
                                 IedName = iedName,
                                 LdInst = ldInst,
+                                LdDomain = LdDomain(iedName, ldInst),
                                 LnName = lnName,
                                 Name = name,
                                 RptId = Attr(rc, "rptID"),
@@ -272,7 +279,7 @@ namespace CidSxout.Models
         private IEnumerable<DaPoint> ExpandFcda(string iedName, FcdaInfo f)
         {
             string lnName = LnName(f.Prefix, f.LnClass, f.LnInst);
-            string domain = iedName + f.LdInst;
+            string domain = LdDomain(iedName, f.LdInst);
             string objRef = $"{domain}/{lnName}.{f.DoName}" + (string.IsNullOrEmpty(f.DaName) ? "" : "." + f.DaName);
             string fcdaRef = $"{objRef}[{f.Fc}]";
 
@@ -463,6 +470,13 @@ namespace CidSxout.Models
             }
         }
 
+        /// <summary>
+        /// LD 的 MMS domain 名稱：LDevice 有 ldName 時用 ldName，否則為 IED name + inst。
+        /// 參照的 LD 不在 CID 中時退回 IED name + inst。
+        /// </summary>
+        public string LdDomain(string iedName, string ldInst) =>
+            _ldDomainByKey.TryGetValue($"{iedName}|{ldInst}", out var domain) ? domain : iedName + ldInst;
+
         private static string LnName(string prefix, string lnClass, string inst) => $"{prefix}{lnClass}{inst}";
 
         private static List<int> Append(List<int> path, int idx) => new(path) { idx };
@@ -534,7 +548,7 @@ namespace CidSxout.Models
 
                 ControlPoints.Add(new ControlPointInfo(
                     iedName, ldInst, lnName, doName,
-                    $"{iedName}{ldInst}/{lnName}.{doName}", cdc, ctlModel));
+                    $"{LdDomain(iedName, ldInst)}/{lnName}.{doName}", cdc, ctlModel));
             }
         }
 

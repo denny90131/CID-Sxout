@@ -827,8 +827,8 @@ namespace CidSxout.ViewModels
             // buffered = false → URCB
             string rcbType = SelectedReport.Buffered ? "BR" : "RP";
 
-            // LD 名稱 = IED name + LDevice inst，RCB 所在 LN 通常為 LLN0
-            return $"{rc.IedName}{rc.LdInst}/{rc.LnName}.{rcbType}.{rcbName}";
+            // LD 名稱 = LDevice ldName（有設定時）或 IED name + LDevice inst，RCB 所在 LN 通常為 LLN0
+            return $"{rc.LdDomain}/{rc.LnName}.{rcbType}.{rcbName}";
         }
 
         /// <summary>

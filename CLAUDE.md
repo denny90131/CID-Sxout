@@ -4,7 +4,7 @@ CID Sxout（程式碼 namespace／組件名稱為 `CidSxout`）：IEC 61850 變�
 
 ## 技術棧與指令
 - 框架：.NET 10 (`net10.0`) / C#（`Nullable` 啟用）/ Avalonia 12.1.2（Fluent Theme）/ CommunityToolkit.Mvvm 8.4.2
-- 通訊：`Iec61850.Manager` 2.1.0（Report 訂閱 + DO/AO 下控 + MMS 檔案下載）（相依 `iec61850dotnet` 1.6.2，即 libiec61850 的 .NET 包裝）
+- 通訊：`Iec61850.Manager` 2.1.2（Report 訂閱 + DO/AO 下控 + MMS 檔案下載）（相依 `iec61850dotnet` 1.6.2，即 libiec61850 的 .NET 包裝）
 - 套件管理：使用 `dotnet` CLI / NuGet（`dotnet add package`），不手動複製 DLL 到專案內
 - 建置：`dotnet build`（修改後必須 0 錯誤，且不得新增 nullable 警告）
 - 執行：`dotnet run`
@@ -25,7 +25,8 @@ CID Sxout（程式碼 namespace／組件名稱為 `CidSxout`）：IEC 61850 變�
 - Report 回呼在 libiec61850 的執行緒上執行；`MmsValue` 只在回呼期間有效，必須在回呼內轉成字串，再用 `Dispatcher.UIThread.Post` 更新 UI
 - `parsedDict` 的鍵值推定為 `LD/LN.DO[.DA][FC]`（`MainViewModel.NormalizeFcdaReference` 也相容 `LD/LN$FC$DO$DA`）；更改點位對應前要先確認實際格式
 - FC 結構的元素順序依 DOType 中 DA/SDO 的定義順序，且只包含該 FC 的成員；`DaPoint.ElementPath` 依賴這個規則
-- RCB Reference 格式為 `{IED名稱}{LD inst}/{LN}.{BR|RP}.{RCB名稱}{包號}`；`RptEnabled max = 1` 時不加包號
+- RCB Reference 格式為 `{LD domain}/{LN}.{BR|RP}.{RCB名稱}{包號}`；`RptEnabled max = 1` 時不加包號
+- LD domain（MMS domain 名稱）：LDevice 有 `ldName`（Ed2 functional naming）時用 `ldName`，否則為 `{IED名稱}{LD inst}`；Report、DA 點位與下控 Reference 一律經 `SclDocument.LdDomain()` 取得，不要自行拼接
 - 測試用 CID 不要放進 repo（可能含客戶現場資訊）
 
 ## 禁止事項與停止條件

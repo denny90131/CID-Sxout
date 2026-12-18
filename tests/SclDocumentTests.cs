@@ -228,4 +228,41 @@ public class SclDocumentTests
         Assert.Equal(4, doc.ControlPoints.Single(c => c.DoName == "Pos").CtlModel);
         Assert.Equal(1, doc.ControlPoints.Single(c => c.DoName == "BlkOpn").CtlModel);
     }
+
+    [Fact]
+    public void LdName_OverridesMmsDomain()
+    {
+        // Ed2 functional naming：LDevice 有 ldName 時，MMS domain 為 ldName 而非 IED name + inst
+        string ied = Ied("""ldInst="PROT" prefix="" lnClass="XCBR" lnInst="1" doName="Pos" fc="ST" """, """buffered="true" rptID="RCB1" """)
+            .Replace("""<LDevice inst="PROT">""", """<LDevice inst="PROT" ldName="BAY1_PROT">""");
+        string scl = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <SCL xmlns="http://www.iec.ch/61850/2006/SCL" version="2007" revision="B" release="4">
+              {ied}
+              {Templates}
+            </SCL>
+            """;
+        var doc = Load(scl);
+
+        Assert.Equal("BAY1_PROT/XCBR1.Pos", doc.ControlPoints.Single(c => c.DoName == "Pos").Reference);
+
+        var report = Assert.Single(doc.Reports);
+        Assert.Equal("PROT", report.LdInst);
+        Assert.Equal("BAY1_PROT", report.LdDomain);
+        Assert.Contains(doc.ExpandDataSet(report), p => p.DaReference == "BAY1_PROT/XCBR1.Pos.stVal");
+    }
+
+    [Fact]
+    public void NoLdName_DomainIsIedNamePlusInst()
+    {
+        string scl = $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <SCL xmlns="http://www.iec.ch/61850/2006/SCL" version="2007" revision="B" release="4">
+              {Ied("""ldInst="PROT" prefix="" lnClass="XCBR" lnInst="1" doName="Pos" fc="ST" """, """buffered="true" rptID="RCB1" """)}
+              {Templates}
+            </SCL>
+            """;
+        var doc = Load(scl);
+        Assert.Equal("IED1PROT", Assert.Single(doc.Reports).LdDomain);
+    }
 }
